@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  BattleImageRule,
   BattleModeType,
   BotDifficulty,
   GridSize,
@@ -10,7 +11,7 @@ import { useGame } from '../state/GameContext';
 import { mpClient } from '../services/multiplayer';
 import { PuzzleBoard, formatTimeMs } from './PuzzleBoard';
 import { MiniBoard } from './MiniBoard';
-import { PixelAvatar, PixelCrown, PixelDragon, PixelShield, PixelSword } from './PixelSprites';
+import { PixelAvatar, PixelCrown, PixelDragon, PixelScroll, PixelShield, PixelSword } from './PixelSprites';
 import { soundEngine } from '../audio/soundEngine';
 
 export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -23,9 +24,10 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     mutateProgress,
     pushToast,
     refreshGlobalStats,
+    uploadCustomArtwork,
   } = useGame();
 
-  // Only artworks hosted on the server (/gallery/ or /uploads/) can be exchanged with remote opponents
+  // Only artworks hosted on the server (/gallery/ or /uploads/) can be shared across remote opponents
   const shareableArtworks = useMemo(
     () =>
       artworks.filter(
@@ -37,11 +39,22 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   );
 
   const [battleType, setBattleType] = useState<BattleModeType>('1v1');
+  const [imageRule, setImageRule] = useState<BattleImageRule>('exchange');
   const [gridSize, setGridSize] = useState<GridSize>(3);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [selectedArtworkId, setSelectedArtworkId] = useState<string>(
-    () => shareableArtworks[0]?.id ?? 'royal_crown_chamber'
+    () => shareableArtworks.find((a) => a.id === 'mona_lisa_davinci')?.id ?? shareableArtworks[0]?.id ?? 'royal_crown_chamber'
   );
+
+  // Gallery picker & inline file upload state (available in BOTH 1v1 and 2v2!)
+  const [pickerSource, setPickerSource] = useState<'gallery' | 'upload'>('gallery');
+  const [artSearch, setArtSearch] = useState('');
+  const [artCategory, setArtCategory] = useState<string>('All');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadPreviewUrl, setUploadPreviewUrl] = useState<string | null>(null);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const [inQueue, setInQueue] = useState(false);
   const [queueInfo, setQueueInfo] = useState<{
@@ -58,6 +71,31 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const selectedArtwork =
     shareableArtworks.find((a) => a.id === selectedArtworkId) ?? shareableArtworks[0];
+
+  const battleCategories = useMemo(() => {
+    const cats = new Set<string>(['All', 'Historical Art', 'Royalty', 'Castles', 'Dragons', 'Magical Potions', 'Nature']);
+    for (const a of shareableArtworks) cats.add(a.category);
+    return Array.from(cats);
+  }, [shareableArtworks]);
+
+  const filteredArtworks = useMemo(() => {
+    const q = artSearch.trim().toLowerCase();
+    return shareableArtworks.filter((a) => {
+      if (artCategory !== 'All' && a.category !== artCategory) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [shareableArtworks, artCategory, artSearch]);
+
+  useEffect(() => {
+    return () => {
+      if (uploadPreviewUrl) URL.revokeObjectURL(uploadPreviewUrl);
+    };
+  }, [uploadPreviewUrl]);
 
   // Subscribe to WebSocket multiplayer lifecycle messages
   useEffect(() => {
@@ -163,7 +201,6 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     return () => window.clearInterval(t);
   }, [match, inQueue]);
 
-  // Countdown tick sound cues
   useEffect(() => {
     if (!match || match.status !== 'countdown') return;
     const secLeft = Math.ceil((match.countdownEndAt - nowMs) / 1000);
@@ -180,12 +217,72 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     }
   }, [match?.status]);
 
-  // Leave queue cleanly on unmount
   useEffect(() => {
     return () => {
       mpClient.send({ type: 'leave_queue' });
     };
   }, []);
+
+  const handleBattleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError(null);
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) {
+      setUploadError('Only JPG, JPEG, PNG, or WebP files are supported.');
+      return;
+    }
+    if (f.size > 6 * 1024 * 1024) {
+      setUploadError('Maximum image size is 6 MB.');
+      return;
+    }
+    setUploadFile(f);
+    if (!uploadTitle) {
+      setUploadTitle(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 40));
+    }
+    setUploadPreviewUrl(URL.createObjectURL(f));
+  };
+
+  const handleBattleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile || uploading) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const created = await uploadCustomArtwork(
+        uploadFile,
+        uploadTitle.trim() || 'Battle Photo',
+        'Mystery'
+      );
+      if (
+        !created.variants.original.startsWith('/uploads/') &&
+        !created.variants.original.startsWith('/gallery/')
+      ) {
+        setUploadError('Server must be online to share uploaded files in multiplayer battles.');
+      } else {
+        setSelectedArtworkId(created.id);
+        setPickerSource('gallery');
+        setUploadFile(null);
+        setUploadPreviewUrl(null);
+        setUploadTitle('');
+        soundEngine.playLevelUnlock();
+        pushToast(
+          'Battle Image Ready!',
+          `"${created.title}" selected for ${battleType.toUpperCase()} (${imageRule === 'exchange' ? 'will be sent to opponent' : 'your fixed puzzle'}).`
+        );
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRandomPick = () => {
+    if (shareableArtworks.length === 0) return;
+    soundEngine.playMenuClick();
+    const pick = shareableArtworks[Math.floor(Math.random() * shareableArtworks.length)];
+    setSelectedArtworkId(pick.id);
+  };
 
   const handleJoinQueue = () => {
     if (!selectedArtwork) return;
@@ -193,6 +290,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     const sent = mpClient.send({
       type: 'join_queue',
       mode: battleType,
+      imageRule,
       gridSize,
       artworkId: selectedArtwork.id,
       artworkUrl: selectedArtwork.variants.original,
@@ -262,10 +360,11 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         Math.max(1, teamB.reduce((s, p) => s + p.totalTiles, 0))) *
         100
     );
+    const isExchange = match.imageRule !== 'keep_own';
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* Match Header & Image Exchange Banner */}
+        {/* Match Header & Image Exchange / Fixed Image Banner */}
         <div
           className="rpg-panel-burgundy"
           style={{
@@ -279,19 +378,26 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         >
           <div>
             <div className="pixel-label" style={{ fontSize: 10 }}>
-              {match.mode === '1v1' ? '1v1 INSTANT DUEL' : '2v2 TEAM BATTLE'} • {match.gridSize}×{match.gridSize} • IMAGE EXCHANGE ACTIVE
+              {match.mode === '1v1' ? '1v1 INSTANT DUEL' : '2v2 TEAM BATTLE'} • {match.gridSize}×{match.gridSize} •{' '}
+              {isExchange ? 'IMAGE EXCHANGE ACTIVE' : 'FIXED OWN IMAGE MODE'}
             </div>
             {me && (
               <div className="font-serif" style={{ fontSize: 19, color: 'var(--rp-gold-bright)' }}>
-                Solving <strong>{me.assignedArtworkTitle}</strong> (Sent by {me.assignedFromNickname})
+                {isExchange ? (
+                  <>
+                    Solving <strong>{me.assignedArtworkTitle}</strong> (Sent by {me.assignedFromNickname})
+                  </>
+                ) : (
+                  <>
+                    Solving Your Chosen Image: <strong>{me.assignedArtworkTitle}</strong>
+                  </>
+                )}
               </div>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span className="pixel-badge">
-              TIME: {formatTimeMs(matchElapsed)}
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span className="pixel-badge">TIME: {formatTimeMs(matchElapsed)}</span>
             <span className="pixel-badge">
               <span
                 style={{
@@ -316,7 +422,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             style={{
               padding: 12,
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
               gap: 14,
             }}
           >
@@ -471,12 +577,20 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               }}
             >
               <div className="pixel-label" style={{ marginBottom: 8 }}>
-                ARTWORKS EXCHANGED! PREPARE TO SOLVE
+                {isExchange ? 'ARTWORKS EXCHANGED! PREPARE TO SOLVE' : 'YOUR FIXED IMAGE LOCKED! PREPARE TO RACE'}
               </div>
               {me && (
                 <p style={{ color: 'var(--rp-parchment)', marginBottom: 14 }}>
-                  You sent <strong>{me.selectedArtworkTitle}</strong> and received{' '}
-                  <strong>{me.assignedArtworkTitle}</strong> from {me.assignedFromNickname}!
+                  {isExchange ? (
+                    <>
+                      You sent <strong>{me.selectedArtworkTitle}</strong> and received{' '}
+                      <strong>{me.assignedArtworkTitle}</strong> from {me.assignedFromNickname}!
+                    </>
+                  ) : (
+                    <>
+                      Racing on your chosen painting: <strong>{me.assignedArtworkTitle}</strong>!
+                    </>
+                  )}
                 </p>
               )}
               <div
@@ -550,7 +664,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 ))}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="pixel-btn pixel-btn-gold"
@@ -581,7 +695,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   }
 
   // ========================================================
-  // MATCHMAKING LOBBY (SELECT ARTWORK -> PLAY)
+  // MATCHMAKING LOBBY (1v1 & 2v2: GALLERY OR FILE UPLOAD + EXCHANGE OR KEEP OWN)
   // ========================================================
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -591,7 +705,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             ← Home
           </button>
           <div>
-            <div className="pixel-label">COMPETITIVE IMAGE-EXCHANGE ARENA</div>
+            <div className="pixel-label">COMPETITIVE MULTIPLAYER ARENA</div>
             <h1 className="font-serif" style={{ fontSize: 26, color: 'var(--rp-gold-bright)' }}>
               Royal Battle Mode
             </h1>
@@ -610,7 +724,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         </span>
       </div>
 
-      {/* Mode Selection Cards */}
+      {/* Mode Selection Cards (1v1 vs 2v2) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 14 }}>
         <button
           type="button"
@@ -626,10 +740,10 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <PixelSword size={22} />
           </div>
           <div className="font-serif" style={{ fontSize: 21, color: 'var(--rp-gold-bright)', marginBottom: 4 }}>
-            Head-to-Head Image Swap
+            Head-to-Head Battle
           </div>
           <p style={{ fontSize: 15, color: 'var(--rp-parchment)' }}>
-            Select your artwork and press PLAY. Once matched, you and your opponent exchange images and race to finish first!
+            Choose a gallery painting (Mona Lisa, King Louis XIV, Castles...) or upload your own photo. Exchange images with your rival or fix your own image!
           </p>
         </button>
 
@@ -647,19 +761,50 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <PixelDragon size={22} />
           </div>
           <div className="font-serif" style={{ fontSize: 21, color: 'var(--rp-gold-bright)', marginBottom: 4 }}>
-            Four-Player Cross-Team Swap
+            Four-Player Team Clash
           </div>
           <p style={{ fontSize: 15, color: 'var(--rp-parchment)' }}>
-            Team A vs Team B! Opposing teams exchange images. Both teammates must complete their puzzles—lowest combined time wins!
+            Team A vs Team B! Pick from the gallery or upload a file—exchange images across opposing teams or keep your fixed image. Lowest combined team time wins!
           </p>
         </button>
       </div>
 
-      {/* Battle Config + Artwork Selector */}
+      {/* Battle Config + Image Rule + Gallery/File Picker */}
       <div className="rpg-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          {/* Image Rule Selector (Exchange vs Fix Own Image) */}
           <div>
-            <div className="pixel-label" style={{ marginBottom: 6 }}>Match Grid Size</div>
+            <div className="pixel-label" style={{ marginBottom: 6 }}>
+              Image Mode ({battleType.toUpperCase()})
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={inQueue}
+                className={`pixel-btn pixel-btn-sm ${imageRule === 'exchange' ? 'pixel-btn-gold' : ''}`}
+                onClick={() => {
+                  soundEngine.playMenuClick();
+                  setImageRule('exchange');
+                }}
+              >
+                Exchange with Opponent
+              </button>
+              <button
+                type="button"
+                disabled={inQueue}
+                className={`pixel-btn pixel-btn-sm ${imageRule === 'keep_own' ? 'pixel-btn-forest' : ''}`}
+                onClick={() => {
+                  soundEngine.playMenuClick();
+                  setImageRule('keep_own');
+                }}
+              >
+                Fix / Keep My Own Image
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div className="pixel-label" style={{ marginBottom: 6 }}>Grid Size</div>
             <div style={{ display: 'flex', gap: 8 }}>
               {([3, 4, 5] as GridSize[]).map((g) => (
                 <button
@@ -679,7 +824,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           <div>
-            <div className="pixel-label" style={{ marginBottom: 6 }}>AI Bot Fallback Tier (after 10s)</div>
+            <div className="pixel-label" style={{ marginBottom: 6 }}>AI Bot Tier (10s Fallback)</div>
             <div style={{ display: 'flex', gap: 8 }}>
               {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((d) => (
                 <button
@@ -699,76 +844,241 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
         </div>
 
-        <div>
-          <div className="pixel-label" style={{ marginBottom: 8 }}>
-            Step 1: Choose the Artwork to Send Your Opponent ({selectedArtwork?.title})
+        {/* Selected Image Preview Strip + Gallery/Upload Tabs */}
+        <div
+          className="rpg-parchment"
+          style={{
+            padding: 12,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {selectedArtwork && (
+              <img
+                src={selectedArtwork.thumbnailUrl}
+                alt={selectedArtwork.title}
+                style={{ width: 64, height: 64, objectFit: 'cover', border: '3px solid #3c2517', flexShrink: 0 }}
+              />
+            )}
+            <div>
+              <div className="font-pixel" style={{ fontSize: 10, color: '#6b1c2e' }}>
+                {imageRule === 'exchange'
+                  ? `SELECTED TO SEND TO ${battleType === '2v2' ? 'OPPOSING TEAM' : 'OPPONENT'}`
+                  : 'FIXED IMAGE YOU WILL SOLVE'}
+              </div>
+              <div className="font-serif" style={{ fontSize: 20, fontWeight: 700, color: '#24140a' }}>
+                {selectedArtwork?.title ?? 'Select a Painting'}
+              </div>
+              <div style={{ fontSize: 13, color: '#5c3a24' }}>
+                {selectedArtwork?.category} • {selectedArtwork?.attribution}
+              </div>
+            </div>
           </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
-              gap: 10,
-              maxHeight: 280,
-              overflowY: 'auto',
-              padding: 4,
-            }}
-          >
-            {shareableArtworks.map((art) => {
-              const selected = art.id === selectedArtwork?.id;
-              return (
-                <button
-                  key={art.id}
-                  type="button"
-                  disabled={inQueue}
-                  onClick={() => {
-                    soundEngine.playMenuClick();
-                    setSelectedArtworkId(art.id);
-                  }}
-                  style={{
-                    padding: 4,
-                    background: selected ? 'var(--rp-gold)' : '#171110',
-                    border: selected ? '3px solid #fff0a8' : '2px solid #4a3520',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <img
-                    src={art.thumbnailUrl}
-                    alt={art.title}
-                    loading="lazy"
-                    style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', display: 'block' }}
-                  />
-                  <span
-                    className="font-pixel"
-                    style={{
-                      fontSize: 8,
-                      color: selected ? '#1d1006' : 'var(--rp-parchment)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      width: '100%',
-                    }}
-                  >
-                    {art.title}
-                  </span>
-                </button>
-              );
-            })}
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              disabled={inQueue}
+              className={`pixel-btn pixel-btn-sm ${pickerSource === 'gallery' ? 'pixel-btn-gold' : ''}`}
+              onClick={() => {
+                soundEngine.playMenuClick();
+                setPickerSource('gallery');
+              }}
+            >
+              <PixelScroll size={14} /> Choose Given Picture ({shareableArtworks.length})
+            </button>
+            <button
+              type="button"
+              disabled={inQueue}
+              className={`pixel-btn pixel-btn-sm ${pickerSource === 'upload' ? 'pixel-btn-gold' : ''}`}
+              onClick={() => {
+                soundEngine.playMenuClick();
+                setPickerSource('upload');
+              }}
+            >
+              + Upload Own File
+            </button>
+            <button
+              type="button"
+              disabled={inQueue}
+              className="pixel-btn pixel-btn-sm pixel-btn-midnight"
+              onClick={handleRandomPick}
+            >
+              Random Pick
+            </button>
           </div>
         </div>
+
+        {/* Picker Content: Gallery Browser OR Inline File Upload */}
+        {pickerSource === 'gallery' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="rpg-input"
+                style={{ flex: 1, minWidth: 180 }}
+                placeholder="Search Mona Lisa, King Louis XIV, Starry Night, Dragon, Castle..."
+                value={artSearch}
+                onChange={(e) => setArtSearch(e.target.value)}
+                disabled={inQueue}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {battleCategories.slice(0, 9).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  disabled={inQueue}
+                  className={`pixel-btn pixel-btn-sm ${artCategory === cat ? 'pixel-btn-gold' : ''}`}
+                  style={{ fontSize: 9, padding: '4px 8px' }}
+                  onClick={() => {
+                    soundEngine.playMenuClick();
+                    setArtCategory(cat);
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(106px, 1fr))',
+                gap: 10,
+                maxHeight: 280,
+                overflowY: 'auto',
+                padding: 4,
+              }}
+            >
+              {filteredArtworks.map((art) => {
+                const selected = art.id === selectedArtwork?.id;
+                return (
+                  <button
+                    key={art.id}
+                    type="button"
+                    disabled={inQueue}
+                    onClick={() => {
+                      soundEngine.playMenuClick();
+                      setSelectedArtworkId(art.id);
+                    }}
+                    style={{
+                      padding: 4,
+                      background: selected ? 'var(--rp-gold)' : '#171110',
+                      border: selected ? '3px solid #fff0a8' : '2px solid #4a3520',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <img
+                      src={art.thumbnailUrl}
+                      alt={art.title}
+                      loading="lazy"
+                      style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', display: 'block' }}
+                    />
+                    <span
+                      className="font-pixel"
+                      style={{
+                        fontSize: 8,
+                        color: selected ? '#1d1006' : 'var(--rp-parchment)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        width: '100%',
+                      }}
+                    >
+                      {art.title}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleBattleUploadSubmit}
+            style={{
+              background: '#181110',
+              border: '2px solid var(--rp-gold-dark)',
+              padding: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div className="pixel-label">Upload Your Own Image For {battleType.toUpperCase()} Battle</div>
+            <p style={{ fontSize: 14, color: 'var(--rp-parchment)' }}>
+              Pick any JPG, JPEG, PNG, or WebP photo (max 6 MB).{' '}
+              {imageRule === 'exchange'
+                ? 'Your opponent will have to solve your uploaded image!'
+                : 'You will race while solving your own uploaded image!'}
+            </p>
+            <input
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              onChange={handleBattleFilePick}
+              className="rpg-input"
+              disabled={uploading || inQueue}
+            />
+            {uploadPreviewUrl && (
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <img
+                  src={uploadPreviewUrl}
+                  alt="Uploaded battle preview"
+                  style={{ width: 96, height: 96, objectFit: 'cover', border: '3px solid var(--rp-gold)' }}
+                />
+                <input
+                  className="rpg-input"
+                  style={{ flex: 1, minWidth: 160 }}
+                  maxLength={44}
+                  placeholder="Give your photo a battle title"
+                  value={uploadTitle}
+                  onChange={(e) => setUploadTitle(e.target.value)}
+                />
+              </div>
+            )}
+            {uploadError && (
+              <div className="font-pixel" style={{ fontSize: 10, color: '#ff8a8a' }}>
+                {uploadError}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={!uploadFile || uploading || inQueue}
+                className="pixel-btn pixel-btn-gold"
+              >
+                {uploading ? 'Uploading & Optimizing...' : 'Upload & Select For Battle'}
+              </button>
+              <button
+                type="button"
+                className="pixel-btn"
+                onClick={() => setPickerSource('gallery')}
+              >
+                Back to Given Pictures
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* PLAY / QUEUE ACTION */}
         {!inQueue ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
             <div style={{ fontSize: 15, color: 'var(--rp-parchment)' }}>
-              No room codes needed. Automatic matchmaking connects real players first and assigns clearly labeled AI bots after 10 seconds if needed.
+              {imageRule === 'exchange'
+                ? `Image Exchange: ${battleType === '2v2' ? 'Opposing teams swap paintings' : 'You & your rival swap paintings'} before racing!`
+                : `Fixed Own Image: You solve "${selectedArtwork?.title}" while racing opponents on equal scramble depth!`}
             </div>
             <button
               type="button"
               className="pixel-btn pixel-btn-gold pixel-btn-lg"
-              disabled={wsStatus !== 'connected'}
+              disabled={wsStatus !== 'connected' || !selectedArtwork}
               onClick={handleJoinQueue}
             >
               <PixelSword size={20} />
@@ -794,7 +1104,10 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 SEARCHING FOR {battleType.toUpperCase()} OPPONENTS... ({queueInfo.queued}/{queueInfo.required})
               </div>
               <div style={{ fontSize: 14, color: '#c4d5f5', marginTop: 4 }}>
-                Sending "{selectedArtwork?.title}" • Auto-filling with {botDifficulty.toUpperCase()} AI Bots if no players join within ~10s...
+                {imageRule === 'exchange'
+                  ? `Sending "${selectedArtwork?.title}"`
+                  : `Fixed image: "${selectedArtwork?.title}"`}{' '}
+                • Auto-filling with {botDifficulty.toUpperCase()} AI Bots if no players join within ~10s...
               </div>
             </div>
             <button type="button" className="pixel-btn pixel-btn-burgundy" onClick={handleCancelQueue}>

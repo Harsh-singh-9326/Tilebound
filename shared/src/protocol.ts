@@ -1,4 +1,5 @@
 import type {
+  BattleImageRule,
   BattleModeType,
   BotDifficulty,
   GridSize,
@@ -16,6 +17,7 @@ export type ClientWsMessage =
   | {
       type: 'join_queue';
       mode: BattleModeType;
+      imageRule?: BattleImageRule;
       gridSize: GridSize;
       artworkId: string;
       artworkUrl: string;
@@ -102,6 +104,10 @@ export function isValidBattleMode(v: unknown): v is BattleModeType {
   return v === '1v1' || v === '2v2';
 }
 
+export function isValidBattleImageRule(v: unknown): v is BattleImageRule {
+  return v === 'exchange' || v === 'keep_own';
+}
+
 export function isValidBotDifficulty(v: unknown): v is BotDifficulty {
   return v === 'easy' || v === 'medium' || v === 'hard';
 }
@@ -144,6 +150,7 @@ export function parseClientWsMessage(raw: string): ClientWsMessage | null {
         return {
           type: 'join_queue',
           mode: obj.mode,
+          imageRule: isValidBattleImageRule(obj.imageRule) ? obj.imageRule : 'exchange',
           gridSize: obj.gridSize,
           artworkId: obj.artworkId.slice(0, 64),
           artworkUrl: obj.artworkUrl.slice(0, 256),

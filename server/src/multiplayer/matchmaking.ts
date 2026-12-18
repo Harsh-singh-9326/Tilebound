@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   CURATED_ARTWORK,
+  type BattleImageRule,
   type BattleModeType,
   type BotDifficulty,
   type GridSize,
@@ -13,6 +14,7 @@ export interface QueueTicket {
   nickname: string;
   avatarId: string;
   mode: BattleModeType;
+  imageRule: BattleImageRule;
   gridSize: GridSize;
   artworkId: string;
   artworkUrl: string;
@@ -48,8 +50,8 @@ export class MatchmakingService {
     this.botFallbackTimeoutMs = Math.max(500, botFallbackTimeoutMs);
   }
 
-  private queueKey(mode: BattleModeType, gridSize: GridSize): string {
-    return `${mode}:${gridSize}`;
+  private queueKey(mode: BattleModeType, gridSize: GridSize, imageRule: BattleImageRule): string {
+    return `${mode}:${gridSize}:${imageRule}`;
   }
 
   public getQueueCounts(): { '1v1': number; '2v2': number } {
@@ -78,7 +80,7 @@ export class MatchmakingService {
       this.dequeue(ticket.playerId, false);
     }
 
-    const key = this.queueKey(ticket.mode, ticket.gridSize);
+    const key = this.queueKey(ticket.mode, ticket.gridSize, ticket.imageRule);
     const list = this.queues.get(key) ?? [];
     const entry: QueueTicket = {
       ...ticket,
@@ -95,7 +97,7 @@ export class MatchmakingService {
       // Immediate full human match!
       const matched = list.splice(0, required);
       this.clearTickets(matched);
-      this.launchMatch(ticket.mode, ticket.gridSize, matched);
+      this.launchMatch(ticket.mode, ticket.gridSize, ticket.imageRule, matched);
       return;
     }
 
@@ -141,15 +143,16 @@ export class MatchmakingService {
     if (!list || list.length === 0) return;
     if (!list.some((t) => t.playerId === triggeringPlayerId)) return;
 
-    const [mode, gridStr] = key.split(':') as [BattleModeType, string];
+    const [mode, gridStr, ruleStr] = key.split(':') as [BattleModeType, string, BattleImageRule];
     const gridSize = Number(gridStr) as GridSize;
+    const imageRule: BattleImageRule = ruleStr === 'keep_own' ? 'keep_own' : 'exchange';
     const required = mode === '1v1' ? 2 : 4;
 
     const humans = list.splice(0, required);
     this.clearTickets(humans);
     if (list.length === 0) this.queues.delete(key);
 
-    this.launchMatch(mode, gridSize, humans);
+    this.launchMatch(mode, gridSize, imageRule, humans);
   }
 
   private clearTickets(tickets: QueueTicket[]): void {
@@ -196,7 +199,12 @@ export class MatchmakingService {
    * - 1v1: Direct opponent swap (Slot 0 <-> Slot 1)
    * - 2v2: Cross-team swap (Team A Slot 0 <-> Team B Slot 2, Team A Slot 1 <-> Team B Slot 3)
    */
-  private launchMatch(mode: BattleModeType, gridSize: GridSize, humans: QueueTicket[]): void {
+  private launchMatch(
+    mode: BattleModeType,
+    gridSize: GridSize,
+    imageRule: BattleImageRule,
+    humans: QueueTicket[]
+  ): void {
     const required = mode === '1v1' ? 2 : 4;
     const usedArtIds = new Set(humans.map((h) => h.artworkId));
     const difficulty: BotDifficulty = humans[0]?.preferredBotDifficulty ?? 'medium';
@@ -258,10 +266,11 @@ export class MatchmakingService {
       };
     }
 
-    // Perform image exchange!
-    // 1v1: 0 <-> 1
-    // 2v2: A1(0) <-> B1(2), A2(1) <-> B2(3)
+    // Perform image assignment based on imageRule:
+    // - 'exchange': 1v1 direct swap (0 <-> 1); 2v2 cross-team opponent swap (A1 <-> B1, A2 <-> B2)
+    // - 'keep_own': each player solves their own chosen/uploaded fixed picture
     const exchangePartner = (slotIndex: number): number => {
+      if (imageRule === 'keep_own') return slotIndex;
       if (mode === '1v1') return slotIndex === 0 ? 1 : 0;
       return (slotIndex + 2) % 4;
     };
@@ -273,11 +282,12 @@ export class MatchmakingService {
         assignedArtworkId: partner.selectedArtworkId,
         assignedArtworkUrl: partner.selectedArtworkUrl,
         assignedArtworkTitle: partner.selectedArtworkTitle,
-        assignedFromNickname: partner.nickname,
+        assignedFromNickname:
+          imageRule === 'keep_own' ? 'Your Chosen Image' : partner.nickname,
       };
     });
 
-    this.matchManager.createMatch(mode, gridSize, roster);
+    this.matchManager.createMatch(mode, gridSize, roster, imageRule);
   }
 
   public disposeAll(): void {

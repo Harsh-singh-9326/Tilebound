@@ -336,4 +336,26 @@ test('Full authoritative REST + WebSocket multiplayer suite', async (t) => {
 
   ws1Reconnected.close();
   ws2.close();
+
+  // 5. Verify 1v1 'keep_own' (Fixed Own Image) rule preserves player's own chosen Mona Lisa painting
+  const p3 = await createSession(baseUrl, 'King Louis Fan', 'grand_monarch');
+  const ws3 = await openAuthedWs(wsUrl, p3);
+  const keepOwnMatchPromise = waitForMessage(ws3, (m) => m.type === 'match_found');
+  ws3.send(
+    JSON.stringify({
+      type: 'join_queue',
+      mode: '1v1',
+      imageRule: 'keep_own',
+      gridSize: 3,
+      artworkId: 'mona_lisa_davinci',
+      artworkUrl: '/gallery/mona_lisa_davinci/original.webp',
+      artworkTitle: 'Mona Lisa',
+      preferredBotDifficulty: 'easy',
+    })
+  );
+  const keepOwnMatch = (await keepOwnMatchPromise) as { type: 'match_found'; match: MatchStateSnapshot };
+  assert.equal(keepOwnMatch.match.imageRule, 'keep_own');
+  const meKeep = keepOwnMatch.match.participants.find((p) => p.id === p3.playerId)!;
+  assert.equal(meKeep.assignedArtworkId, 'mona_lisa_davinci');
+  ws3.close();
 });

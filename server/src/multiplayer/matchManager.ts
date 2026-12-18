@@ -6,6 +6,7 @@ import {
   isLegalMove,
   isSolved,
   PuzzleSolverBot,
+  type BattleImageRule,
   type BattleModeType,
   type BotDifficulty,
   type GridSize,
@@ -35,6 +36,7 @@ export interface RosterEntryInput {
 interface ActiveMatchInternal {
   matchId: string;
   mode: BattleModeType;
+  imageRule: BattleImageRule;
   gridSize: GridSize;
   status: 'countdown' | 'active' | 'finished';
   countdownEndAt: number;
@@ -84,7 +86,8 @@ export class MatchManager {
   public createMatch(
     mode: BattleModeType,
     gridSize: GridSize,
-    roster: RosterEntryInput[]
+    roster: RosterEntryInput[],
+    imageRule: BattleImageRule = 'exchange'
   ): MatchStateSnapshot {
     const matchId = `m_${crypto.randomBytes(6).toString('hex')}`;
     const shuffleMoves = gridSize === 3 ? 24 : gridSize === 4 ? 42 : gridSize === 5 ? 60 : 80;
@@ -118,6 +121,7 @@ export class MatchManager {
     const match: ActiveMatchInternal = {
       matchId,
       mode,
+      imageRule,
       gridSize,
       status: 'countdown',
       countdownEndAt: now + this.countdownMs,
@@ -267,7 +271,7 @@ export class MatchManager {
     // If ALL human participants have disconnected, clean up match after grace window
     const anyHumanConnected = match.participants.some((p) => !p.isBot && p.connected);
     if (!anyHumanConnected) {
-      setTimeout(() => {
+      const grace = setTimeout(() => {
         const current = this.matches.get(matchId);
         if (!current || current.status === 'finished') return;
         const stillAnyConnected = current.participants.some((p) => !p.isBot && p.connected);
@@ -275,6 +279,7 @@ export class MatchManager {
           this.finalizeMatch(current, null, 'draw');
         }
       }, 25_000);
+      grace.unref?.();
     }
   }
 
@@ -439,6 +444,7 @@ export class MatchManager {
     return {
       matchId: match.matchId,
       mode: match.mode,
+      imageRule: match.imageRule,
       gridSize: match.gridSize,
       status: match.status,
       countdownEndAt: match.countdownEndAt,

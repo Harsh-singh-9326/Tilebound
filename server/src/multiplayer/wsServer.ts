@@ -177,6 +177,7 @@ export class MultiplayerWsServer {
           nickname: meta.nickname,
           avatarId: meta.avatarId,
           mode: msg.mode,
+          imageRule: msg.imageRule ?? 'exchange',
           gridSize: msg.gridSize,
           artworkId: msg.artworkId,
           artworkUrl: msg.artworkUrl,

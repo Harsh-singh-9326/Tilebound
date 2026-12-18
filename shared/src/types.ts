@@ -147,6 +147,8 @@ export type BotDifficulty = 'easy' | 'medium' | 'hard';
 
 export type BattleModeType = '1v1' | '2v2';
 
+export type BattleImageRule = 'exchange' | 'keep_own';
+
 export interface PlayerIdentity {
   playerId: string;
   sessionToken: string;
@@ -294,6 +296,7 @@ export interface MatchParticipantState {
 export interface MatchStateSnapshot {
   matchId: string;
   mode: BattleModeType;
+  imageRule: BattleImageRule;
   gridSize: GridSize;
   status: 'countdown' | 'active' | 'finished';
   countdownEndAt: number;

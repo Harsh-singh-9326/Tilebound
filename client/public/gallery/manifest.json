@@ -430,5 +430,229 @@
       "dark_fantasy": "/gallery/retro_kingdom_keep/dark_fantasy.webp"
     },
     "isCustom": false
+  },
+  {
+    "id": "mona_lisa_davinci",
+    "title": "Mona Lisa",
+    "category": "Historical Art",
+    "description": "Leonardo da Vinci's enigmatic Renaissance portrait (c. 1503\u20131519) held at the Louvre.",
+    "tags": [
+      "mona lisa",
+      "da vinci",
+      "renaissance",
+      "portrait",
+      "classic",
+      "louvre"
+    ],
+    "attribution": "Leonardo da Vinci (c. 1503\u20131519)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/mona_lisa_davinci/thumb.webp",
+    "downloadUrl": "/gallery/mona_lisa_davinci/original.jpg",
+    "variants": {
+      "original": "/gallery/mona_lisa_davinci/original.webp",
+      "anime": "/gallery/mona_lisa_davinci/anime.webp",
+      "retro": "/gallery/mona_lisa_davinci/retro.webp",
+      "pixel": "/gallery/mona_lisa_davinci/pixel.webp",
+      "watercolor": "/gallery/mona_lisa_davinci/watercolor.webp",
+      "oil": "/gallery/mona_lisa_davinci/oil.webp",
+      "dark_fantasy": "/gallery/mona_lisa_davinci/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "king_louis_xiv_rigaud",
+    "title": "King Louis XIV (The Sun King)",
+    "category": "Royalty",
+    "description": "Hyacinthe Rigaud's iconic 1701 royal coronation portrait of King Louis XIV of France in ermine and gold.",
+    "tags": [
+      "king louis",
+      "louis xiv",
+      "sun king",
+      "royalty",
+      "france",
+      "versailles",
+      "portrait"
+    ],
+    "attribution": "Hyacinthe Rigaud (1701)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/king_louis_xiv_rigaud/thumb.webp",
+    "downloadUrl": "/gallery/king_louis_xiv_rigaud/original.jpg",
+    "variants": {
+      "original": "/gallery/king_louis_xiv_rigaud/original.webp",
+      "anime": "/gallery/king_louis_xiv_rigaud/anime.webp",
+      "retro": "/gallery/king_louis_xiv_rigaud/retro.webp",
+      "pixel": "/gallery/king_louis_xiv_rigaud/pixel.webp",
+      "watercolor": "/gallery/king_louis_xiv_rigaud/watercolor.webp",
+      "oil": "/gallery/king_louis_xiv_rigaud/oil.webp",
+      "dark_fantasy": "/gallery/king_louis_xiv_rigaud/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "starry_night_vangogh",
+    "title": "The Starry Night",
+    "category": "Historical Art",
+    "description": "Vincent van Gogh's swirling nocturnal sky over Saint-R\u00e9my-de-Provence (1889).",
+    "tags": [
+      "starry night",
+      "van gogh",
+      "night",
+      "stars",
+      "classic",
+      "painting"
+    ],
+    "attribution": "Vincent van Gogh (1889)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/starry_night_vangogh/thumb.webp",
+    "downloadUrl": "/gallery/starry_night_vangogh/original.jpg",
+    "variants": {
+      "original": "/gallery/starry_night_vangogh/original.webp",
+      "anime": "/gallery/starry_night_vangogh/anime.webp",
+      "retro": "/gallery/starry_night_vangogh/retro.webp",
+      "pixel": "/gallery/starry_night_vangogh/pixel.webp",
+      "watercolor": "/gallery/starry_night_vangogh/watercolor.webp",
+      "oil": "/gallery/starry_night_vangogh/oil.webp",
+      "dark_fantasy": "/gallery/starry_night_vangogh/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "girl_pearl_earring_vermeer",
+    "title": "Girl with a Pearl Earring",
+    "category": "Historical Art",
+    "description": "Johannes Vermeer's luminous Dutch Golden Age tronie portrait (c. 1665).",
+    "tags": [
+      "vermeer",
+      "pearl earring",
+      "portrait",
+      "dutch",
+      "classic"
+    ],
+    "attribution": "Johannes Vermeer (c. 1665)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/girl_pearl_earring_vermeer/thumb.webp",
+    "downloadUrl": "/gallery/girl_pearl_earring_vermeer/original.jpg",
+    "variants": {
+      "original": "/gallery/girl_pearl_earring_vermeer/original.webp",
+      "anime": "/gallery/girl_pearl_earring_vermeer/anime.webp",
+      "retro": "/gallery/girl_pearl_earring_vermeer/retro.webp",
+      "pixel": "/gallery/girl_pearl_earring_vermeer/pixel.webp",
+      "watercolor": "/gallery/girl_pearl_earring_vermeer/watercolor.webp",
+      "oil": "/gallery/girl_pearl_earring_vermeer/oil.webp",
+      "dark_fantasy": "/gallery/girl_pearl_earring_vermeer/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "napoleon_crossing_alps",
+    "title": "Napoleon Crossing the Alps",
+    "category": "Royalty",
+    "description": "Jacques-Louis David's dramatic 1801 equestrian portrait of Napoleon Bonaparte.",
+    "tags": [
+      "napoleon",
+      "emperor",
+      "horse",
+      "alps",
+      "royalty",
+      "classic"
+    ],
+    "attribution": "Jacques-Louis David (1801)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/napoleon_crossing_alps/thumb.webp",
+    "downloadUrl": "/gallery/napoleon_crossing_alps/original.jpg",
+    "variants": {
+      "original": "/gallery/napoleon_crossing_alps/original.webp",
+      "anime": "/gallery/napoleon_crossing_alps/anime.webp",
+      "retro": "/gallery/napoleon_crossing_alps/retro.webp",
+      "pixel": "/gallery/napoleon_crossing_alps/pixel.webp",
+      "watercolor": "/gallery/napoleon_crossing_alps/watercolor.webp",
+      "oil": "/gallery/napoleon_crossing_alps/oil.webp",
+      "dark_fantasy": "/gallery/napoleon_crossing_alps/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "great_wave_hokusai",
+    "title": "The Great Wave off Kanagawa",
+    "category": "Nature",
+    "description": "Katsushika Hokusai's celebrated Japanese woodblock print featuring Mount Fuji and towering waves (c. 1831).",
+    "tags": [
+      "great wave",
+      "hokusai",
+      "ocean",
+      "japan",
+      "nature",
+      "classic"
+    ],
+    "attribution": "Katsushika Hokusai (c. 1831)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/great_wave_hokusai/thumb.webp",
+    "downloadUrl": "/gallery/great_wave_hokusai/original.jpg",
+    "variants": {
+      "original": "/gallery/great_wave_hokusai/original.webp",
+      "anime": "/gallery/great_wave_hokusai/anime.webp",
+      "retro": "/gallery/great_wave_hokusai/retro.webp",
+      "pixel": "/gallery/great_wave_hokusai/pixel.webp",
+      "watercolor": "/gallery/great_wave_hokusai/watercolor.webp",
+      "oil": "/gallery/great_wave_hokusai/oil.webp",
+      "dark_fantasy": "/gallery/great_wave_hokusai/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "queen_elizabeth_armada",
+    "title": "Queen Elizabeth I (Armada Portrait)",
+    "category": "Royalty",
+    "description": "The opulent 1588 Tudor royal portrait of Queen Elizabeth I adorned in pearls and imperial crown.",
+    "tags": [
+      "queen elizabeth",
+      "tudor",
+      "royalty",
+      "crown",
+      "portrait",
+      "classic"
+    ],
+    "attribution": "English School (c. 1588)",
+    "license": "Public Domain (PD-Old-100)",
+    "thumbnailUrl": "/gallery/queen_elizabeth_armada/thumb.webp",
+    "downloadUrl": "/gallery/queen_elizabeth_armada/original.jpg",
+    "variants": {
+      "original": "/gallery/queen_elizabeth_armada/original.webp",
+      "anime": "/gallery/queen_elizabeth_armada/anime.webp",
+      "retro": "/gallery/queen_elizabeth_armada/retro.webp",
+      "pixel": "/gallery/queen_elizabeth_armada/pixel.webp",
+      "watercolor": "/gallery/queen_elizabeth_armada/watercolor.webp",
+      "oil": "/gallery/queen_elizabeth_armada/oil.webp",
+      "dark_fantasy": "/gallery/queen_elizabeth_armada/dark_fantasy.webp"
+    },
+    "isCustom": false
+  },
+  {
+    "id": "neuschwanstein_royal_castle",
+    "title": "Neuschwanstein Royal Castle",
+    "category": "Castles",
+    "description": "The iconic fairy-tale Bavarian palace of King Ludwig II nestled in the Alpine peaks.",
+    "tags": [
+      "castle",
+      "neuschwanstein",
+      "palace",
+      "king ludwig",
+      "bavaria",
+      "architecture"
+    ],
+    "attribution": "Wikimedia Commons Contributor",
+    "license": "CC BY-SA / Public Archive",
+    "thumbnailUrl": "/gallery/neuschwanstein_royal_castle/thumb.webp",
+    "downloadUrl": "/gallery/neuschwanstein_royal_castle/original.jpg",
+    "variants": {
+      "original": "/gallery/neuschwanstein_royal_castle/original.webp",
+      "anime": "/gallery/neuschwanstein_royal_castle/anime.webp",
+      "retro": "/gallery/neuschwanstein_royal_castle/retro.webp",
+      "pixel": "/gallery/neuschwanstein_royal_castle/pixel.webp",
+      "watercolor": "/gallery/neuschwanstein_royal_castle/watercolor.webp",
+      "oil": "/gallery/neuschwanstein_royal_castle/oil.webp",
+      "dark_fantasy": "/gallery/neuschwanstein_royal_castle/dark_fantasy.webp"
+    },
+    "isCustom": false
   }
 ]

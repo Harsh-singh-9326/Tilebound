@@ -12,23 +12,32 @@ export interface ArtworkCollectionPage {
 export const ARTWORK_COLLECTIONS: ArtworkCollectionPage[] = [
   {
     slug: 'fantasy-picture-puzzles',
-    title: 'Fantasy Picture Puzzles',
-    metaTitle: 'Free Fantasy Picture Puzzles Online — Sliding Tile Collection | Royal Puzzle',
+    title: 'Fantasy & Royal Classic Picture Puzzles',
+    metaTitle: 'Free Fantasy & Royal Picture Puzzles Online — Sliding Tile Collection | Royal Puzzle',
     description:
-      'Play free online fantasy sliding picture puzzles featuring floating palaces, gilded crowns, phoenix flames, and enchanted royal chambers.',
+      'Play free online fantasy and royal sliding picture puzzles including Mona Lisa, King Louis XIV, Queen Elizabeth I, floating palaces, and gilded crowns.',
     intro:
-      'Step into an illustrated fantasy kingdom. Each high-resolution painting in this collection is playable immediately in your browser across 3×3, 4×4, 5×5, and 6×6 sliding grids with seven visual variants.',
-    artworkIds: ['royal_crown_chamber', 'floating_sanctum', 'crimson_phoenix', 'arcadian_knight', 'imperial_chess_hall'],
+      'Step into an illustrated royal gallery combining iconic historical portraits like Mona Lisa and King Louis XIV with original fantasy paintings. Every artwork is playable across 3×3 to 6×6 sliding grids with seven visual variants.',
+    artworkIds: [
+      'mona_lisa_davinci',
+      'king_louis_xiv_rigaud',
+      'queen_elizabeth_armada',
+      'napoleon_crossing_alps',
+      'starry_night_vangogh',
+      'girl_pearl_earring_vermeer',
+      'royal_crown_chamber',
+      'floating_sanctum',
+    ],
   },
   {
     slug: 'castle-picture-puzzles',
     title: 'Castle Picture Puzzles',
     metaTitle: 'Free Castle Picture Puzzles Online — Gothic & Royal Fortresses | Royal Puzzle',
     description:
-      'Solve free online castle sliding puzzles featuring moonlit gothic citadels, sky-borne palaces, Renaissance ballrooms, and 16-bit keeps.',
+      'Solve free online castle sliding puzzles featuring Neuschwanstein Royal Castle, moonlit gothic citadels, sky-borne palaces, and 16-bit keeps.',
     intro:
       'Architectural spires, bridges, stained glass, and glowing fortress windows make castle artwork ideal for sliding tile puzzles—offering crisp vertical and horizontal landmarks in every quadrant.',
-    artworkIds: ['obsidian_citadel', 'floating_sanctum', 'renaissance_masquerade', 'retro_kingdom_keep'],
+    artworkIds: ['neuschwanstein_royal_castle', 'obsidian_citadel', 'floating_sanctum', 'renaissance_masquerade', 'retro_kingdom_keep'],
   },
   {
     slug: 'dragon-image-puzzles',
