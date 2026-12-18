@@ -358,4 +358,48 @@ test('Full authoritative REST + WebSocket multiplayer suite', async (t) => {
   const meKeep = keepOwnMatch.match.participants.find((p) => p.id === p3.playerId)!;
   assert.equal(meKeep.assignedArtworkId, 'mona_lisa_davinci');
   ws3.close();
+
+  // 6. Verify Server-Backed Referral System (unique code, friend join credit, reward claim, no double-claim)
+  const refSummaryBefore = await fetch(`${baseUrl}/api/profile/referrals`, {
+    headers: { 'x-player-id': p1.playerId, 'x-session-token': p1.sessionToken },
+  });
+  assert.equal(refSummaryBefore.status, 200);
+  const beforeData = (await refSummaryBefore.json()) as { referralCode: string; referralCount: number };
+  assert.ok(beforeData.referralCode.startsWith('RP-'));
+  assert.equal(beforeData.referralCount, 0);
+
+  // New friend signs in via p1's referral code
+  const invitedRes = await fetch(`${baseUrl}/api/profile/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nickname: 'InvitedFriend', avatarId: 'bard', referralCode: beforeData.referralCode }),
+  });
+  assert.equal(invitedRes.status, 200);
+  const invitedData = (await invitedRes.json()) as { referredByNickname: string | null };
+  assert.equal(invitedData.referredByNickname, p1.nickname);
+
+  // Referrer sees 1 invited friend & 1 unclaimed reward
+  const refSummaryAfter = await fetch(`${baseUrl}/api/profile/referrals`, {
+    headers: { 'x-player-id': p1.playerId, 'x-session-token': p1.sessionToken },
+  });
+  const afterData = (await refSummaryAfter.json()) as { referralCount: number; unclaimedCount: number };
+  assert.equal(afterData.referralCount, 1);
+  assert.equal(afterData.unclaimedCount, 1);
+
+  // Claiming awards +200 Gold & +2 Crowns once, second claim awards 0
+  const claim1 = await fetch(`${baseUrl}/api/profile/referrals/claim`, {
+    method: 'POST',
+    headers: { 'x-player-id': p1.playerId, 'x-session-token': p1.sessionToken },
+  });
+  const claim1Data = (await claim1.json()) as { claimedCount: number; coinsAwarded: number; crownsAwarded: number };
+  assert.equal(claim1Data.claimedCount, 1);
+  assert.equal(claim1Data.coinsAwarded, 200);
+  assert.equal(claim1Data.crownsAwarded, 2);
+
+  const claim2 = await fetch(`${baseUrl}/api/profile/referrals/claim`, {
+    method: 'POST',
+    headers: { 'x-player-id': p1.playerId, 'x-session-token': p1.sessionToken },
+  });
+  const claim2Data = (await claim2.json()) as { claimedCount: number };
+  assert.equal(claim2Data.claimedCount, 0);
 });

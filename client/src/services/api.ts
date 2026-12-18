@@ -7,6 +7,7 @@ import {
   type LeaderboardCategory,
   type LeaderboardEntry,
   type PlayerIdentity,
+  type ReferralSummary,
 } from '@royal-puzzle/shared';
 
 const API_BASE = '/api';
@@ -89,7 +90,8 @@ export async function checkServerHealth(): Promise<boolean> {
 export async function syncAnonymousSession(
   nickname: string,
   avatarId: string,
-  existing?: PlayerIdentity | null
+  existing?: PlayerIdentity | null,
+  referralCode?: string | null
 ): Promise<PlayerIdentity> {
   return fetchJson<PlayerIdentity>(`${API_BASE}/profile/session`, {
     method: 'POST',
@@ -99,7 +101,29 @@ export async function syncAnonymousSession(
       avatarId,
       playerId: existing?.playerId,
       sessionToken: existing?.sessionToken,
+      referralCode: referralCode || undefined,
     }),
+  });
+}
+
+export async function fetchReferralSummary(
+  identity: PlayerIdentity
+): Promise<ReferralSummary | null> {
+  try {
+    return await fetchJson<ReferralSummary>(`${API_BASE}/profile/referrals`, {
+      headers: authHeaders(identity),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function claimServerReferralRewards(
+  identity: PlayerIdentity
+): Promise<{ claimedCount: number; coinsAwarded: number; crownsAwarded: number }> {
+  return fetchJson(`${API_BASE}/profile/referrals/claim`, {
+    method: 'POST',
+    headers: authHeaders(identity),
   });
 }
 

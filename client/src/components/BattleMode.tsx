@@ -706,17 +706,38 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             </h1>
           </div>
         </div>
-        <span className="pixel-badge">
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              display: 'inline-block',
-              background: wsStatus === 'connected' ? '#5ce079' : '#e69b45',
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="pixel-btn pixel-btn-sm pixel-btn-midnight"
+            onClick={async () => {
+              soundEngine.playMenuClick();
+              const refCode = identity?.referralCode;
+              const url = `${window.location.origin}/play?mode=battle${refCode ? `&ref=${encodeURIComponent(refCode)}` : ''}`;
+              try {
+                await navigator.clipboard.writeText(
+                  `Battle me in ROYAL PUZZLE (${battleType.toUpperCase()})! Click to join & get +150 bonus Gold: ${url}`
+                );
+                pushToast('Battle Invite Link Copied!', 'Send it to a friend to battle & earn +200 Gold!');
+              } catch {
+                pushToast('Share Link', url);
+              }
             }}
-          />
-          {wsStatus === 'connected' ? 'ARENA SERVER CONNECTED' : serverOnline ? 'CONNECTING...' : 'SERVER OFFLINE'}
-        </span>
+          >
+            Invite Friend Link
+          </button>
+          <span className="pixel-badge">
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                display: 'inline-block',
+                background: wsStatus === 'connected' ? '#5ce079' : '#e69b45',
+              }}
+            />
+            {wsStatus === 'connected' ? 'ARENA SERVER CONNECTED' : serverOnline ? 'CONNECTING...' : 'SERVER OFFLINE'}
+          </span>
+        </div>
       </div>
 
       {/* Mode Selection Cards (1v1 vs 2v2) */}

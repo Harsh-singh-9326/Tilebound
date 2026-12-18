@@ -308,12 +308,17 @@ export const PuzzleBoard: React.FC<Props> = ({
       }
 
       const nextMoves = moves + 1;
+      const prevCorrect = countCorrectTiles(localBoard);
+      const nextCorrect = countCorrectTiles(applied.board);
       moveIndicesRef.current.push(tileIndex);
       moveTimestampsRef.current.push(Math.round(currentElapsed));
       setLocalBoard(applied.board);
       setMoves(nextMoves);
       setHintTileIndex(null);
       soundEngine.playTileSlide();
+      if (nextCorrect > prevCorrect && !isSolved(applied.board)) {
+        soundEngine.playTileSnap();
+      }
 
       if (isSolved(applied.board)) {
         const finalMs = Math.max(500, Math.round(currentElapsed));

@@ -2,13 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { LeaderboardCategory, LeaderboardEntry } from '@royal-puzzle/shared';
+import type { LeaderboardCategory, LeaderboardEntry, ReferralSummary } from '@royal-puzzle/shared';
 
 export interface PlayerRecord {
   playerId: string;
   sessionToken: string;
   nickname: string;
   avatarId: string;
+  referralCode: string;
+  referredBy: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -44,8 +46,20 @@ export class RoyalDatabase {
         session_token TEXT NOT NULL,
         nickname TEXT NOT NULL,
         avatar_id TEXT NOT NULL DEFAULT 'squire',
+        referral_code TEXT,
+        referred_by TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS referrals (
+        referrer_id TEXT NOT NULL,
+        referred_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        reward_claimed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (referrer_id, referred_id),
+        FOREIGN KEY (referrer_id) REFERENCES players(player_id),
+        FOREIGN KEY (referred_id) REFERENCES players(player_id)
       );
 
       CREATE TABLE IF NOT EXISTS adventure_records (
@@ -130,7 +144,35 @@ export class RoyalDatabase {
         ON matches(mode, finished_at DESC);
       CREATE INDEX IF NOT EXISTS idx_uploads_cat_created
         ON uploaded_artworks(category, created_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_players_referral_code
+        ON players(referral_code);
+      CREATE INDEX IF NOT EXISTS idx_referrals_referrer
+        ON referrals(referrer_id, created_at DESC);
     `);
+
+    // Safe migration for pre-existing databases created before referral columns existed
+    const cols = this.db.prepare('PRAGMA table_info(players)').all() as { name: string }[];
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('referral_code')) {
+      this.db.exec('ALTER TABLE players ADD COLUMN referral_code TEXT');
+    }
+    if (!colNames.has('referred_by')) {
+      this.db.exec('ALTER TABLE players ADD COLUMN referred_by TEXT');
+    }
+  }
+
+  private generateReferralCode(): string {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      let code = 'RP-';
+      const bytes = crypto.randomBytes(6);
+      for (let i = 0; i < 6; i++) {
+        code += alphabet[bytes[i] % alphabet.length];
+      }
+      const exists = this.db.prepare('SELECT 1 FROM players WHERE referral_code = ?').get(code);
+      if (!exists) return code;
+    }
+    return `RP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   }
 
   /** Atomic transaction helper for multi-table writes (e.g. match completion + stats) */
@@ -158,16 +200,22 @@ export class RoyalDatabase {
     requestedPlayerId: string | undefined,
     requestedToken: string | undefined,
     nickname: string,
-    avatarId: string
-  ): PlayerRecord {
+    avatarId: string,
+    referralCodeInput?: string
+  ): PlayerRecord & { referredByNickname: string | null } {
     const now = Date.now();
     if (requestedPlayerId && requestedToken) {
       const existing = this.getPlayer(requestedPlayerId);
       if (existing && existing.sessionToken === requestedToken) {
+        let code = existing.referralCode;
+        if (!code) {
+          code = this.generateReferralCode();
+          this.db.prepare('UPDATE players SET referral_code = ? WHERE player_id = ?').run(code, requestedPlayerId);
+        }
         this.db
           .prepare('UPDATE players SET nickname = ?, avatar_id = ?, updated_at = ? WHERE player_id = ?')
           .run(nickname, avatarId, now, requestedPlayerId);
-        return { ...existing, nickname, avatarId, updatedAt: now };
+        return { ...existing, nickname, avatarId, referralCode: code, updatedAt: now, referredByNickname: null };
       }
     }
 
@@ -176,18 +224,40 @@ export class RoyalDatabase {
         ? requestedPlayerId
         : `rp_${crypto.randomBytes(10).toString('hex')}`;
     const sessionToken = crypto.randomBytes(24).toString('hex');
+    const referralCode = this.generateReferralCode();
 
-    this.db
-      .prepare(
-        'INSERT INTO players (player_id, session_token, nickname, avatar_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-      )
-      .run(playerId, sessionToken, nickname, avatarId, now, now);
+    // Validate optional inviter referral code (prevent self-referral)
+    let referrer: PlayerRecord | null = null;
+    if (typeof referralCodeInput === 'string' && referralCodeInput.trim().length >= 5) {
+      const normalized = referralCodeInput.trim().toUpperCase().slice(0, 16);
+      const found = this.getPlayerByReferralCode(normalized);
+      if (found && found.playerId !== playerId) {
+        referrer = found;
+      }
+    }
+
+    this.runTransaction(() => {
+      this.db
+        .prepare(
+          'INSERT INTO players (player_id, session_token, nickname, avatar_id, referral_code, referred_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .run(playerId, sessionToken, nickname, avatarId, referralCode, referrer?.playerId ?? null, now, now);
+
+      if (referrer) {
+        this.db
+          .prepare('INSERT OR IGNORE INTO referrals (referrer_id, referred_id, created_at, reward_claimed) VALUES (?, ?, ?, 0)')
+          .run(referrer.playerId, playerId, now);
+      }
+    });
 
     return {
       playerId,
       sessionToken,
       nickname,
       avatarId,
+      referralCode,
+      referredBy: referrer?.playerId ?? null,
+      referredByNickname: referrer?.nickname ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -195,7 +265,7 @@ export class RoyalDatabase {
 
   public getPlayer(playerId: string): PlayerRecord | null {
     const row = this.db
-      .prepare('SELECT player_id, session_token, nickname, avatar_id, created_at, updated_at FROM players WHERE player_id = ?')
+      .prepare('SELECT player_id, session_token, nickname, avatar_id, referral_code, referred_by, created_at, updated_at FROM players WHERE player_id = ?')
       .get(playerId) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
@@ -203,9 +273,87 @@ export class RoyalDatabase {
       sessionToken: String(row.session_token),
       nickname: String(row.nickname),
       avatarId: String(row.avatar_id),
+      referralCode: row.referral_code ? String(row.referral_code) : '',
+      referredBy: row.referred_by ? String(row.referred_by) : null,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
     };
+  }
+
+  public getPlayerByReferralCode(code: string): PlayerRecord | null {
+    const row = this.db
+      .prepare('SELECT player_id, session_token, nickname, avatar_id, referral_code, referred_by, created_at, updated_at FROM players WHERE referral_code = ?')
+      .get(code) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      playerId: String(row.player_id),
+      sessionToken: String(row.session_token),
+      nickname: String(row.nickname),
+      avatarId: String(row.avatar_id),
+      referralCode: String(row.referral_code),
+      referredBy: row.referred_by ? String(row.referred_by) : null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  public getReferralSummary(playerId: string): ReferralSummary | null {
+    const player = this.getPlayer(playerId);
+    if (!player) return null;
+    let code = player.referralCode;
+    if (!code) {
+      code = this.generateReferralCode();
+      this.db.prepare('UPDATE players SET referral_code = ? WHERE player_id = ?').run(code, playerId);
+    }
+
+    const totalRow = this.db
+      .prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN reward_claimed = 0 THEN 1 ELSE 0 END) AS unclaimed FROM referrals WHERE referrer_id = ?')
+      .get(playerId) as { total: number; unclaimed: number | null };
+
+    const recentRows = this.db
+      .prepare(
+        `SELECT p.nickname, p.avatar_id, r.created_at
+         FROM referrals r
+         JOIN players p ON p.player_id = r.referred_id
+         WHERE r.referrer_id = ?
+         ORDER BY r.created_at DESC
+         LIMIT 20`
+      )
+      .all(playerId) as Record<string, unknown>[];
+
+    return {
+      referralCode: code,
+      referralCount: Number(totalRow.total ?? 0),
+      unclaimedCount: Number(totalRow.unclaimed ?? 0),
+      recentReferrals: recentRows.map((r) => ({
+        nickname: String(r.nickname),
+        avatarId: String(r.avatar_id),
+        joinedAt: Number(r.created_at),
+      })),
+    };
+  }
+
+  public claimReferralRewards(playerId: string): {
+    claimedCount: number;
+    coinsAwarded: number;
+    crownsAwarded: number;
+  } {
+    return this.runTransaction(() => {
+      const row = this.db
+        .prepare('SELECT COUNT(*) AS cnt FROM referrals WHERE referrer_id = ? AND reward_claimed = 0')
+        .get(playerId) as { cnt: number };
+      const claimedCount = Number(row.cnt ?? 0);
+      if (claimedCount > 0) {
+        this.db
+          .prepare('UPDATE referrals SET reward_claimed = 1 WHERE referrer_id = ? AND reward_claimed = 0')
+          .run(playerId);
+      }
+      return {
+        claimedCount,
+        coinsAwarded: claimedCount * 200,
+        crownsAwarded: claimedCount * 2,
+      };
+    });
   }
 
   public verifySession(playerId: string, sessionToken: string): PlayerRecord | null {

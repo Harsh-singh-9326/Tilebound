@@ -4,10 +4,11 @@ import { PixelAvatar, PixelCrown, PixelSword } from './PixelSprites';
 import { soundEngine } from '../audio/soundEngine';
 
 interface Props {
+  pendingReferralCode?: string | null;
   onComplete: (nickname: string, avatarId: string) => Promise<void>;
 }
 
-export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
+export const OnboardingModal: React.FC<Props> = ({ pendingReferralCode, onComplete }) => {
   const starters = PIXEL_AVATARS.filter((a) => a.costCoins === 0);
   const [nickname, setNickname] = useState('');
   const [avatarId, setAvatarId] = useState(starters[0].id);
@@ -32,9 +33,23 @@ export const OnboardingModal: React.FC<Props> = ({ onComplete }) => {
           </h1>
           <PixelCrown size={30} />
         </div>
-        <p style={{ textAlign: 'center', color: 'var(--rp-parchment)', marginBottom: 18 }}>
+        <p style={{ textAlign: 'center', color: 'var(--rp-parchment)', marginBottom: 16 }}>
           No account or registration required. Choose your adventurer name and 16-bit crest to enter the kingdom!
         </p>
+
+        {pendingReferralCode && (
+          <div
+            className="rpg-parchment"
+            style={{ padding: '10px 12px', marginBottom: 14, textAlign: 'center' }}
+          >
+            <div className="font-pixel" style={{ fontSize: 10, color: '#6b1c2e' }}>
+              INVITE CODE APPLIED: {pendingReferralCode}
+            </div>
+            <div style={{ fontSize: 14, color: '#2b180e', marginTop: 2 }}>
+              Enter your nickname to claim your <strong>+150 Gold &amp; +1 Crown</strong> friend invite bonus!
+            </div>
+          </div>
+        )}
 
         <div style={{ marginBottom: 16 }}>
           <label className="pixel-label" htmlFor="onboarding-nick" style={{ display: 'block', marginBottom: 6 }}>

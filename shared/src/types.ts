@@ -154,7 +154,20 @@ export interface PlayerIdentity {
   sessionToken: string;
   nickname: string;
   avatarId: string;
+  referralCode?: string;
+  referredByNickname?: string | null;
   createdAt: number;
+}
+
+export interface ReferralSummary {
+  referralCode: string;
+  referralCount: number;
+  unclaimedCount: number;
+  recentReferrals: {
+    nickname: string;
+    avatarId: string;
+    joinedAt: number;
+  }[];
 }
 
 export interface LocalPlayerProgress {

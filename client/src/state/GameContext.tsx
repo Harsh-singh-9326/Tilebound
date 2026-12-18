@@ -13,6 +13,7 @@ import {
   type GridSize,
   type LocalPlayerProgress,
   type PlayerIdentity,
+  type ReferralSummary,
   createInitialLocalProgress,
 } from '@royal-puzzle/shared';
 import {
@@ -27,8 +28,10 @@ import {
 } from '../storage/db';
 import {
   checkServerHealth,
+  claimServerReferralRewards,
   fetchGalleryItems,
   fetchGlobalPlayerStats,
+  fetchReferralSummary,
   syncAnonymousSession,
   updateServerProfile,
   uploadArtworkToServer,
@@ -49,6 +52,8 @@ interface GameContextValue {
   wsStatus: 'disconnected' | 'connecting' | 'connected';
   onlineCount: number;
   identity: PlayerIdentity | null;
+  pendingReferralCode: string | null;
+  referralSummary: ReferralSummary | null;
   progress: LocalPlayerProgress;
   globalStats: GlobalStatsPayload | null;
   settings: GameSettings;
@@ -74,6 +79,8 @@ interface GameContextValue {
   uploadCustomArtwork: (file: File, title: string, category: ArtworkCategory) => Promise<ArtworkItem>;
   refreshGlobalStats: () => Promise<void>;
   refreshGallery: () => Promise<void>;
+  refreshReferrals: () => Promise<void>;
+  claimReferralRewards: () => Promise<void>;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
@@ -94,6 +101,20 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>('disconnected');
   const [onlineCount, setOnlineCount] = useState(1);
   const [identity, setIdentity] = useState<PlayerIdentity | null>(null);
+  const [pendingReferralCode, setPendingReferralCode] = useState<string | null>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('ref');
+      if (fromUrl && fromUrl.trim().length >= 5) {
+        const cleaned = fromUrl.trim().toUpperCase().slice(0, 16);
+        localStorage.setItem('rp_pending_ref', cleaned);
+        return cleaned;
+      }
+      return localStorage.getItem('rp_pending_ref');
+    } catch {
+      return null;
+    }
+  });
+  const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [progress, setProgress] = useState<LocalPlayerProgress>(() => createInitialLocalProgress());
   const [globalStats, setGlobalStats] = useState<GlobalStatsPayload | null>(null);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
@@ -129,6 +150,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!identity) return;
     const stats = await fetchGlobalPlayerStats(identity);
     if (stats) setGlobalStats(stats);
+  }, [identity]);
+
+  const refreshReferrals = useCallback(async () => {
+    if (!identity) return;
+    const summary = await fetchReferralSummary(identity);
+    if (summary) setReferralSummary(summary);
   }, [identity]);
 
   // Apply body classes & sound settings
@@ -195,6 +222,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void fetchGlobalPlayerStats(identity).then((s) => {
         if (s) setGlobalStats(s);
       });
+      void fetchReferralSummary(identity).then((r) => {
+        if (r) setReferralSummary(r);
+      });
     }
 
     return () => {
@@ -216,63 +246,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
-  }, []);
-
-  const completeOnboarding = useCallback(async (nickname: string, avatarId: string) => {
-    const cleaned = nickname.trim().slice(0, 20) || 'Royal Adventurer';
-    let created: PlayerIdentity;
-    try {
-      created = await syncAnonymousSession(cleaned, avatarId);
-      setServerOnline(true);
-    } catch {
-      // Offline-first fallback identity so single-player always works immediately!
-      const rand = Math.random().toString(36).slice(2) + Date.now().toString(36);
-      created = {
-        playerId: `local_${rand.slice(0, 16)}`,
-        sessionToken: `offline_${rand}`,
-        nickname: cleaned,
-        avatarId,
-        createdAt: Date.now(),
-      };
-      setServerOnline(false);
-    }
-    await saveIdentity(created);
-    setIdentity(created);
-    soundEngine.playLevelUnlock();
-    pushToast('Welcome to the Realm!', `Hail, ${created.nickname}! Your royal quest begins.`);
-  }, [pushToast]);
-
-  const updateProfile = useCallback(
-    async (nickname: string, avatarId: string) => {
-      if (!identity) return;
-      const cleaned = nickname.trim().slice(0, 20) || identity.nickname;
-      const updated: PlayerIdentity = { ...identity, nickname: cleaned, avatarId };
-      await saveIdentity(updated);
-      setIdentity(updated);
-      try {
-        await updateServerProfile(updated, cleaned, avatarId);
-        // Re-auth websocket with updated display name & avatar
-        mpClient.send({
-          type: 'auth',
-          playerId: updated.playerId,
-          sessionToken: updated.sessionToken,
-          nickname: updated.nickname,
-          avatarId: updated.avatarId,
-        });
-      } catch {
-        // Offline safe
-      }
-      pushToast('Identity Updated', `Now known as ${cleaned}.`);
-    },
-    [identity, pushToast]
-  );
-
-  const updateSettings = useCallback((patch: Partial<GameSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      void saveSettings(next);
-      return next;
-    });
   }, []);
 
   const mutateProgress = useCallback(
@@ -312,6 +285,104 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [pushToast]
   );
+
+  const completeOnboarding = useCallback(async (nickname: string, avatarId: string) => {
+    const cleaned = nickname.trim().slice(0, 20) || 'Royal Adventurer';
+    let created: PlayerIdentity;
+    try {
+      created = await syncAnonymousSession(cleaned, avatarId, null, pendingReferralCode);
+      setServerOnline(true);
+    } catch {
+      const rand = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      created = {
+        playerId: `local_${rand.slice(0, 16)}`,
+        sessionToken: `offline_${rand}`,
+        nickname: cleaned,
+        avatarId,
+        createdAt: Date.now(),
+      };
+      setServerOnline(false);
+    }
+    await saveIdentity(created);
+    setIdentity(created);
+    try {
+      localStorage.removeItem('rp_pending_ref');
+    } catch {
+      // Ignore
+    }
+    setPendingReferralCode(null);
+
+    if (created.referredByNickname) {
+      mutateProgress((prev) => ({
+        ...prev,
+        coins: prev.coins + 150,
+        crowns: prev.crowns + 1,
+      }));
+      soundEngine.playChestOpen();
+      pushToast(
+        'Referral Bonus Claimed!',
+        `Invited by ${created.referredByNickname}: +150 Gold & +1 Crown!`
+      );
+    } else {
+      soundEngine.playLevelUnlock();
+      pushToast('Welcome to the Realm!', `Hail, ${created.nickname}! Your royal quest begins.`);
+    }
+  }, [pendingReferralCode, mutateProgress, pushToast]);
+
+  const claimReferralRewards = useCallback(async () => {
+    if (!identity) return;
+    try {
+      const res = await claimServerReferralRewards(identity);
+      if (res.claimedCount > 0) {
+        soundEngine.playChestOpen();
+        mutateProgress((prev) => ({
+          ...prev,
+          coins: prev.coins + res.coinsAwarded,
+          crowns: prev.crowns + res.crownsAwarded,
+        }));
+        pushToast(
+          'Referral Rewards Claimed!',
+          `+${res.coinsAwarded} Gold & +${res.crownsAwarded} Crowns for inviting ${res.claimedCount} friend${res.claimedCount === 1 ? '' : 's'}!`
+        );
+      }
+      await refreshReferrals();
+    } catch {
+      pushToast('Unable to Claim', 'Connect online to claim referral rewards.');
+    }
+  }, [identity, mutateProgress, pushToast, refreshReferrals]);
+
+  const updateProfile = useCallback(
+    async (nickname: string, avatarId: string) => {
+      if (!identity) return;
+      const cleaned = nickname.trim().slice(0, 20) || identity.nickname;
+      const updated: PlayerIdentity = { ...identity, nickname: cleaned, avatarId };
+      await saveIdentity(updated);
+      setIdentity(updated);
+      try {
+        await updateServerProfile(updated, cleaned, avatarId);
+        // Re-auth websocket with updated display name & avatar
+        mpClient.send({
+          type: 'auth',
+          playerId: updated.playerId,
+          sessionToken: updated.sessionToken,
+          nickname: updated.nickname,
+          avatarId: updated.avatarId,
+        });
+      } catch {
+        // Offline safe
+      }
+      pushToast('Identity Updated', `Now known as ${cleaned}.`);
+    },
+    [identity, pushToast]
+  );
+
+  const updateSettings = useCallback((patch: Partial<GameSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      void saveSettings(next);
+      return next;
+    });
+  }, []);
 
   const recordSolvedArtwork = useCallback(
     (
@@ -500,6 +571,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       wsStatus,
       onlineCount,
       identity,
+      pendingReferralCode,
+      referralSummary,
       progress,
       globalStats,
       settings,
@@ -518,6 +591,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       uploadCustomArtwork,
       refreshGlobalStats,
       refreshGallery,
+      refreshReferrals,
+      claimReferralRewards,
     }),
     [
       ready,
@@ -525,6 +600,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       wsStatus,
       onlineCount,
       identity,
+      pendingReferralCode,
+      referralSummary,
       progress,
       globalStats,
       settings,
@@ -543,6 +620,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       uploadCustomArtwork,
       refreshGlobalStats,
       refreshGallery,
+      refreshReferrals,
+      claimReferralRewards,
     ]
   );
 

@@ -31,11 +31,11 @@ export type AppScreen =
 
 interface Props {
   onNavigate: (screen: AppScreen) => void;
-  onOpenModal: (modal: 'profile' | 'settings' | 'howtoplay') => void;
+  onOpenModal: (modal: 'profile' | 'settings' | 'howtoplay' | 'invite') => void;
 }
 
 export const HomeScreen: React.FC<Props> = ({ onNavigate, onOpenModal }) => {
-  const { identity, progress, serverOnline, onlineCount } = useGame();
+  const { identity, progress, referralSummary, serverOnline, onlineCount } = useGame();
 
   const title = getRoyalTitle(progress.crowns, progress.totalPuzzlesSolved);
   const highestAdventure = Object.keys(progress.adventureCompletions)
@@ -363,6 +363,21 @@ export const HomeScreen: React.FC<Props> = ({ onNavigate, onOpenModal }) => {
               }}
             >
               Settings
+            </button>
+            <button
+              type="button"
+              className="pixel-btn pixel-btn-gold"
+              style={{ gridColumn: 'span 2' }}
+              onClick={() => {
+                soundEngine.playMenuClick();
+                onOpenModal('invite');
+              }}
+            >
+              <PixelCrown size={16} />
+              Invite Friends &amp; Earn Gold
+              {(referralSummary?.unclaimedCount ?? 0) > 0
+                ? ` (${referralSummary!.unclaimedCount} READY!)`
+                : ''}
             </button>
             <button
               type="button"

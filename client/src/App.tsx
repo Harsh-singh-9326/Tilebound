@@ -41,6 +41,9 @@ const SettingsModal = lazy(() =>
 const HowToPlayModal = lazy(() =>
   import('./components/Modals').then((m) => ({ default: m.HowToPlayModal }))
 );
+const InviteModal = lazy(() =>
+  import('./components/InviteModal').then((m) => ({ default: m.InviteModal }))
+);
 
 const RouteFallback: React.FC = () => (
   <div className="rpg-panel" style={{ padding: 28, textAlign: 'center' }}>
@@ -54,17 +57,19 @@ const RoyalPuzzleShell: React.FC = () => {
   const {
     ready,
     identity,
+    pendingReferralCode,
     progress,
     settings,
     artworks,
     toasts,
     dismissToast,
     completeOnboarding,
+    updateSettings,
   } = useGame();
 
   const [screen, setScreen] = useState<AppScreen>('home');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [modal, setModal] = useState<'profile' | 'settings' | 'howtoplay' | null>(null);
+  const [modal, setModal] = useState<'profile' | 'settings' | 'howtoplay' | 'invite' | null>(null);
   const [customPlay, setCustomPlay] = useState<{
     artwork: ArtworkItem;
     variant: ArtworkVariant;
@@ -181,6 +186,23 @@ const RoyalPuzzleShell: React.FC = () => {
           </nav>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              aria-label={settings.muted ? 'Unmute game audio' : 'Mute game audio'}
+              title={settings.muted ? 'Unmute Music & SFX' : 'Mute Music & SFX'}
+              className={`pixel-btn pixel-btn-sm ${settings.muted ? '' : 'pixel-btn-forest'}`}
+              style={{ padding: '5px 8px', minWidth: 36 }}
+              onClick={() => {
+                const nextMuted = !settings.muted;
+                updateSettings({ muted: nextMuted });
+                if (!nextMuted) {
+                  soundEngine.unlockAndStartMusic();
+                  soundEngine.playMenuClick();
+                }
+              }}
+            >
+              {settings.muted ? 'MUTE' : 'SFX'}
+            </button>
             {identity && (
               <>
                 <span className="pixel-badge nav-coin-badge">
@@ -348,13 +370,19 @@ const RoyalPuzzleShell: React.FC = () => {
       </footer>
 
       {/* First-Visit Zero-Registration Onboarding */}
-      {!identity && <OnboardingModal onComplete={completeOnboarding} />}
+      {!identity && (
+        <OnboardingModal
+          pendingReferralCode={pendingReferralCode}
+          onComplete={completeOnboarding}
+        />
+      )}
 
       {/* Modals (lazy loaded on demand) */}
       <Suspense fallback={null}>
         {modal === 'profile' && <ProfileModal onClose={() => setModal(null)} />}
         {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
         {modal === 'howtoplay' && <HowToPlayModal onClose={() => setModal(null)} />}
+        {modal === 'invite' && <InviteModal onClose={() => setModal(null)} />}
       </Suspense>
 
       {/* Retro Toast Notifications (top-right below sticky nav so bottom CTAs & boards are never obscured) */}
