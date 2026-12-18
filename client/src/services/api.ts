@@ -10,7 +10,8 @@ import {
   type ReferralSummary,
 } from '@royal-puzzle/shared';
 
-const API_BASE = '/api';
+const RAW_API_ORIGIN = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') || '';
+const API_BASE = `${RAW_API_ORIGIN}/api`;
 const DEFAULT_TIMEOUT_MS = 7000;
 const inflightGets = new Map<string, Promise<unknown>>();
 
