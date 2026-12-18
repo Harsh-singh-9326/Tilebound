@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: royal-puzzle-tilebound
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MATCHMAKING_TIMEOUT_MS
+        value: "10000"
+      - key: ADMIN_SEO_TOKEN
+        generateValue: true

@@ -1,0 +1,29 @@
+{
+  "name": "ROYAL PUZZLE — 16-Bit Fantasy Sliding Puzzle Adventure",
+  "short_name": "Royal Puzzle",
+  "description": "Play free online sliding image puzzles (3x3, 4x4, 5x5, 6x6), explore a 16-bit fantasy world map, solve daily challenges, and compete in real-time 1v1 and 2v2 image-exchange battles.",
+  "start_url": "/play",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#121015",
+  "theme_color": "#5e1829",
+  "orientation": "any",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
