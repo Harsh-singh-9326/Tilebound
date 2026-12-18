@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BattleImageRule,
   BattleModeType,
-  BotDifficulty,
-  GridSize,
   MatchParticipantState,
   MatchStateSnapshot,
 } from '@royal-puzzle/shared';
@@ -40,8 +38,6 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const [battleType, setBattleType] = useState<BattleModeType>('1v1');
   const [imageRule, setImageRule] = useState<BattleImageRule>('exchange');
-  const [gridSize, setGridSize] = useState<GridSize>(3);
-  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [selectedArtworkId, setSelectedArtworkId] = useState<string>(
     () => shareableArtworks.find((a) => a.id === 'mona_lisa_davinci')?.id ?? shareableArtworks[0]?.id ?? 'royal_crown_chamber'
   );
@@ -291,11 +287,10 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       type: 'join_queue',
       mode: battleType,
       imageRule,
-      gridSize,
+      gridSize: 'random',
       artworkId: selectedArtwork.id,
       artworkUrl: selectedArtwork.variants.original,
       artworkTitle: selectedArtwork.title,
-      preferredBotDifficulty: botDifficulty,
     });
     if (!sent) {
       pushToast('Connecting to Arena...', 'Attempting to reach the Royal Battle Server.');
@@ -476,7 +471,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                                 className="font-pixel"
                                 style={{
                                   fontSize: 10,
-                                  color: p.isBot ? '#9ec8ff' : 'var(--rp-gold-bright)',
+                                  color: 'var(--rp-gold-bright)',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
@@ -486,7 +481,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                               </div>
                               <div className="font-pixel" style={{ fontSize: 8, color: '#bba788' }}>
                                 {match.mode === '2v2' ? `TEAM ${p.team}${isAlly ? ' (ALLY)' : ' (FOE)'} • ` : ''}
-                                {p.isBot ? `AI (${p.botDifficulty?.toUpperCase()})` : p.connected ? 'ONLINE' : 'RECONNECTING'}
+                                {p.connected ? 'ONLINE' : 'RECONNECTING'}
                               </div>
                             </div>
                           </div>
@@ -804,43 +799,10 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </div>
 
           <div>
-            <div className="pixel-label" style={{ marginBottom: 6 }}>Grid Size</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {([3, 4, 5] as GridSize[]).map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  disabled={inQueue}
-                  className={`pixel-btn pixel-btn-sm ${gridSize === g ? 'pixel-btn-gold' : ''}`}
-                  onClick={() => {
-                    soundEngine.playMenuClick();
-                    setGridSize(g);
-                  }}
-                >
-                  {g}×{g}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div className="pixel-label" style={{ marginBottom: 6 }}>AI Bot Tier (10s Fallback)</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  disabled={inQueue}
-                  className={`pixel-btn pixel-btn-sm ${botDifficulty === d ? 'pixel-btn-burgundy' : ''}`}
-                  onClick={() => {
-                    soundEngine.playMenuClick();
-                    setBotDifficulty(d);
-                  }}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
+            <div className="pixel-label" style={{ marginBottom: 6 }}>Match Grid</div>
+            <span className="pixel-badge" style={{ padding: '7px 11px' }}>
+              RANDOMLY ASSIGNED ON MATCH (3×3 / 4×4 / 5×5)
+            </span>
           </div>
         </div>
 
@@ -1107,7 +1069,7 @@ export const BattleMode: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 {imageRule === 'exchange'
                   ? `Sending "${selectedArtwork?.title}"`
                   : `Fixed image: "${selectedArtwork?.title}"`}{' '}
-                • Auto-filling with {botDifficulty.toUpperCase()} AI Bots if no players join within ~10s...
+                • Random fair grid will be revealed when match begins...
               </div>
             </div>
             <button type="button" className="pixel-btn pixel-btn-burgundy" onClick={handleCancelQueue}>

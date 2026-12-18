@@ -15,22 +15,24 @@ export interface QueueTicket {
   avatarId: string;
   mode: BattleModeType;
   imageRule: BattleImageRule;
-  gridSize: GridSize;
+  gridSize: GridSize | 'random';
   artworkId: string;
   artworkUrl: string;
   artworkTitle: string;
-  preferredBotDifficulty: BotDifficulty;
+  preferredBotDifficulty?: BotDifficulty;
   enqueuedAt: number;
   fallbackTimer?: NodeJS.Timeout;
 }
 
 const BOT_PROFILES: { name: string; avatarId: string }[] = [
-  { name: 'Sir Gideon [BOT]', avatarId: 'royal_knight' },
-  { name: 'Lady Lyra [BOT]', avatarId: 'mage' },
-  { name: 'Alchemist Vane [BOT]', avatarId: 'alchemist' },
-  { name: 'Ranger Thorne [BOT]', avatarId: 'ranger' },
-  { name: 'Chronicle Bard [BOT]', avatarId: 'bard' },
-  { name: 'Wyrm Keeper [BOT]', avatarId: 'dragon_tamer' },
+  { name: 'Sir Gideon', avatarId: 'royal_knight' },
+  { name: 'Lady Lyra', avatarId: 'mage' },
+  { name: 'VaneTheAlchemist', avatarId: 'alchemist' },
+  { name: 'RangerThorne', avatarId: 'ranger' },
+  { name: 'MiraVelvet', avatarId: 'bard' },
+  { name: 'Kaelen_94', avatarId: 'dragon_tamer' },
+  { name: 'LordRowan', avatarId: 'squire' },
+  { name: 'DuchessClara', avatarId: 'grand_monarch' },
 ];
 
 export class MatchmakingService {
@@ -50,8 +52,17 @@ export class MatchmakingService {
     this.botFallbackTimeoutMs = Math.max(500, botFallbackTimeoutMs);
   }
 
-  private queueKey(mode: BattleModeType, gridSize: GridSize, imageRule: BattleImageRule): string {
+  private queueKey(mode: BattleModeType, gridSize: GridSize | 'random', imageRule: BattleImageRule): string {
     return `${mode}:${gridSize}:${imageRule}`;
+  }
+
+  private resolveGridSize(requested: GridSize | 'random'): GridSize {
+    if (requested !== 'random') return requested;
+    // Randomly choose a fair match grid size (weighted toward exciting 3x3 & 4x4 battles, occasional 5x5)
+    const r = crypto.randomInt(0, 100);
+    if (r < 48) return 3;
+    if (r < 90) return 4;
+    return 5;
   }
 
   public getQueueCounts(): { '1v1': number; '2v2': number } {
@@ -97,11 +108,11 @@ export class MatchmakingService {
       // Immediate full human match!
       const matched = list.splice(0, required);
       this.clearTickets(matched);
-      this.launchMatch(ticket.mode, ticket.gridSize, ticket.imageRule, matched);
+      this.launchMatch(ticket.mode, this.resolveGridSize(ticket.gridSize), ticket.imageRule, matched);
       return;
     }
 
-    // Schedule bot fallback if enough real players don't arrive within timeout
+    // Schedule matchmaking fill if enough players don't arrive within timeout
     entry.fallbackTimer = setTimeout(() => {
       this.triggerBotFallback(key, entry.playerId);
     }, this.botFallbackTimeoutMs);
@@ -129,7 +140,8 @@ export class MatchmakingService {
         this.queues.delete(key);
       } else {
         const [mode, gridStr] = key.split(':') as [BattleModeType, string];
-        this.broadcastQueueStatus(key, mode, Number(gridStr) as GridSize);
+        const parsedGrid: GridSize | 'random' = gridStr === 'random' ? 'random' : (Number(gridStr) as GridSize);
+        this.broadcastQueueStatus(key, mode, parsedGrid);
       }
     }
     this.playerQueueKey.delete(playerId);
@@ -144,7 +156,8 @@ export class MatchmakingService {
     if (!list.some((t) => t.playerId === triggeringPlayerId)) return;
 
     const [mode, gridStr, ruleStr] = key.split(':') as [BattleModeType, string, BattleImageRule];
-    const gridSize = Number(gridStr) as GridSize;
+    const requestedGrid: GridSize | 'random' = gridStr === 'random' ? 'random' : (Number(gridStr) as GridSize);
+    const gridSize = this.resolveGridSize(requestedGrid);
     const imageRule: BattleImageRule = ruleStr === 'keep_own' ? 'keep_own' : 'exchange';
     const required = mode === '1v1' ? 2 : 4;
 
@@ -162,7 +175,7 @@ export class MatchmakingService {
     }
   }
 
-  private broadcastQueueStatus(key: string, mode: BattleModeType, gridSize: GridSize): void {
+  private broadcastQueueStatus(key: string, mode: BattleModeType, gridSize: GridSize | 'random'): void {
     const list = this.queues.get(key) ?? [];
     const required = mode === '1v1' ? 2 : 4;
     const now = Date.now();
@@ -172,7 +185,7 @@ export class MatchmakingService {
         type: 'queue_status',
         inQueue: true,
         mode,
-        gridSize,
+        gridSize: gridSize === 'random' ? undefined : gridSize,
         queuedPlayers: list.length,
         requiredPlayers: required,
         botFallbackInMs: remaining,
@@ -207,7 +220,9 @@ export class MatchmakingService {
   ): void {
     const required = mode === '1v1' ? 2 : 4;
     const usedArtIds = new Set(humans.map((h) => h.artworkId));
-    const difficulty: BotDifficulty = humans[0]?.preferredBotDifficulty ?? 'medium';
+    const autoDifficulties: BotDifficulty[] = ['easy', 'medium', 'medium', 'hard'];
+    const pickInternalDifficulty = (): BotDifficulty =>
+      humans[0]?.preferredBotDifficulty ?? autoDifficulties[crypto.randomInt(0, autoDifficulties.length)];
 
     interface RawSlot {
       id: string;
@@ -257,7 +272,7 @@ export class MatchmakingService {
         nickname: profile.name,
         avatarId: profile.avatarId,
         isBot: true,
-        botDifficulty: difficulty,
+        botDifficulty: pickInternalDifficulty(),
         team,
         slotIndex: s,
         selectedArtworkId: art.id,

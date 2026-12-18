@@ -28,16 +28,54 @@ interface Props {
 
 const QP_RUN_STORAGE_KEY = 'rp_active_endless_run';
 
-function loadSavedEndlessRun(): { level: number; seedSalt: number; totalRunScore: number } | null {
+type QuickPlayTwistStyle = 'anime' | 'retro' | 'game_pixel' | 'black_and_white';
+
+const TWIST_STYLE_META: Record<QuickPlayTwistStyle, { label: string; variant?: ArtworkVariant }> = {
+  anime: { label: 'ANIME STYLE', variant: 'anime' },
+  retro: { label: 'RETRO STYLE', variant: 'retro' },
+  game_pixel: { label: '16-BIT GAME STYLE', variant: 'pixel' },
+  black_and_white: { label: 'BLACK & WHITE NOIR' },
+};
+
+function pickRandomTwistLevel(): number {
+  return 5 + Math.floor(Math.random() * 6); // Exactly ONE random level between 5 and 10
+}
+
+function pickRandomTwistStyle(): QuickPlayTwistStyle {
+  const styles: QuickPlayTwistStyle[] = ['anime', 'retro', 'game_pixel', 'black_and_white'];
+  return styles[Math.floor(Math.random() * styles.length)];
+}
+
+function loadSavedEndlessRun(): {
+  level: number;
+  seedSalt: number;
+  totalRunScore: number;
+  styleTwistLevel: number;
+  styleTwistType: QuickPlayTwistStyle;
+} | null {
   try {
     const raw = localStorage.getItem(QP_RUN_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { level?: number; seedSalt?: number; totalRunScore?: number };
+    const parsed = JSON.parse(raw) as {
+      level?: number;
+      seedSalt?: number;
+      totalRunScore?: number;
+      styleTwistLevel?: number;
+      styleTwistType?: QuickPlayTwistStyle;
+    };
     if (typeof parsed.level === 'number' && parsed.level >= 1) {
       return {
         level: parsed.level,
         seedSalt: typeof parsed.seedSalt === 'number' ? parsed.seedSalt : 4242,
         totalRunScore: typeof parsed.totalRunScore === 'number' ? parsed.totalRunScore : 0,
+        styleTwistLevel:
+          typeof parsed.styleTwistLevel === 'number' && parsed.styleTwistLevel >= 5 && parsed.styleTwistLevel <= 10
+            ? parsed.styleTwistLevel
+            : pickRandomTwistLevel(),
+        styleTwistType:
+          parsed.styleTwistType && parsed.styleTwistType in TWIST_STYLE_META
+            ? parsed.styleTwistType
+            : pickRandomTwistStyle(),
       };
     }
   } catch {
@@ -55,6 +93,7 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
     mutateProgress,
     recordSolvedArtwork,
     refreshGlobalStats,
+    uploadCustomArtwork,
   } = useGame();
 
   const savedRun = mode === 'endless' ? loadSavedEndlessRun() : null;
@@ -63,6 +102,14 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
     () => savedRun?.seedSalt ?? Math.floor(Math.random() * 1_000_000)
   );
   const [totalRunScore, setTotalRunScore] = useState(savedRun?.totalRunScore ?? 0);
+  const [styleTwistLevel, setStyleTwistLevel] = useState<number>(
+    () => savedRun?.styleTwistLevel ?? pickRandomTwistLevel()
+  );
+  const [styleTwistType, setStyleTwistType] = useState<QuickPlayTwistStyle>(
+    () => savedRun?.styleTwistType ?? pickRandomTwistStyle()
+  );
+  const [playerUploadedArt, setPlayerUploadedArt] = useState<ArtworkItem | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [customGridSize, setCustomGridSize] = useState<GridSize>(customConfig?.gridSize ?? 4);
   const [showShare, setShowShare] = useState(false);
   const [gameOverReason, setGameOverReason] = useState<'time_expired' | 'moves_exhausted' | null>(null);
@@ -73,15 +120,45 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
     coinsEarned: number;
   } | null>(null);
 
-  const persistEndlessRun = (nextLevel: number, nextSalt: number, nextScore: number) => {
+  const persistEndlessRun = (
+    nextLevel: number,
+    nextSalt: number,
+    nextScore: number,
+    twistLvl = styleTwistLevel,
+    twistType = styleTwistType
+  ) => {
     if (mode !== 'endless') return;
     try {
       localStorage.setItem(
         QP_RUN_STORAGE_KEY,
-        JSON.stringify({ level: nextLevel, seedSalt: nextSalt, totalRunScore: nextScore })
+        JSON.stringify({
+          level: nextLevel,
+          seedSalt: nextSalt,
+          totalRunScore: nextScore,
+          styleTwistLevel: twistLvl,
+          styleTwistType: twistType,
+        })
       );
     } catch {
       // Ignore storage quota errors
+    }
+  };
+
+  const handleQuickPlayPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    try {
+      const created = await uploadCustomArtwork(
+        file,
+        file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'My Quick Play Photo',
+        'Mystery'
+      );
+      setPlayerUploadedArt(created);
+    } catch {
+      // Handled gracefully
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -100,11 +177,26 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
 
   const activeArtwork = useMemo(() => {
     if (mode === 'custom' && customConfig) return customConfig.artwork;
+    if (mode === 'endless' && playerUploadedArt) return playerUploadedArt;
     return artworks.find((a) => a.id === round.artworkId) ?? artworks[0];
-  }, [mode, customConfig, artworks, round.artworkId]);
+  }, [mode, customConfig, playerUploadedArt, artworks, round.artworkId]);
 
+  // Single random surprise style-transformation level between Level 5 and Level 10 (NOT every level 5..10!)
+  const isStyleTwistActive = mode === 'endless' && level === styleTwistLevel;
+  const activeTwistMeta = isStyleTwistActive ? TWIST_STYLE_META[styleTwistType] : null;
   const activeVariant: ArtworkVariant =
-    mode === 'custom' && customConfig ? customConfig.variant : round.variant;
+    mode === 'custom' && customConfig
+      ? customConfig.variant
+      : isStyleTwistActive && activeTwistMeta?.variant && activeArtwork.variants[activeTwistMeta.variant]
+        ? activeTwistMeta.variant
+        : round.variant;
+  const activeCssStyleTwist: 'none' | 'anime' | 'retro' | 'game_pixel' | 'black_and_white' =
+    isStyleTwistActive
+      ? styleTwistType === 'black_and_white' ||
+        !(activeTwistMeta?.variant && activeArtwork.variants[activeTwistMeta.variant])
+        ? styleTwistType
+        : 'none'
+      : 'none';
   const activeGridSize: GridSize = mode === 'custom' ? customGridSize : round.gridSize;
   const activeModifier = mode === 'custom' ? 'none' : round.modifier;
   const activeShuffleMoves =
@@ -243,12 +335,16 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
   const handleNewRunFromLevel1 = () => {
     soundEngine.playMenuClick();
     const freshSalt = Math.floor(Math.random() * 1_000_000);
+    const nextTwistLvl = pickRandomTwistLevel();
+    const nextTwistStyle = pickRandomTwistStyle();
     setLastClear(null);
     setGameOverReason(null);
     setLevel(1);
     setTotalRunScore(0);
     setRunSeedSalt(freshSalt);
-    persistEndlessRun(1, freshSalt, 0);
+    setStyleTwistLevel(nextTwistLvl);
+    setStyleTwistType(nextTwistStyle);
+    persistEndlessRun(1, freshSalt, 0, nextTwistLvl, nextTwistStyle);
   };
 
   const handleNewRandomChallenge = () => {
@@ -325,8 +421,67 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
         </div>
       </div>
 
+      {/* Quick Play Optional Custom Image Bar + Single-Level Style Twist Notice */}
+      {mode === 'endless' && (
+        <div
+          className="rpg-panel"
+          style={{
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ fontSize: 14, color: 'var(--rp-parchment)' }}>
+            {playerUploadedArt ? (
+              <>
+                Using your photo: <strong>{playerUploadedArt.title}</strong>
+              </>
+            ) : (
+              'Want to solve your own photo in Quick Play? Upload an image anytime (optional).'
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="pixel-btn pixel-btn-sm pixel-btn-midnight" style={{ cursor: 'pointer' }}>
+              {uploadingPhoto ? 'Uploading...' : '+ Give My Own Image'}
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                onChange={handleQuickPlayPhotoUpload}
+                style={{ display: 'none' }}
+              />
+            </label>
+            {playerUploadedArt && (
+              <button
+                type="button"
+                className="pixel-btn pixel-btn-sm"
+                onClick={() => setPlayerUploadedArt(null)}
+              >
+                Use Random Gallery
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isStyleTwistActive && activeTwistMeta && (
+        <div
+          className="rpg-panel-burgundy"
+          style={{ padding: '10px 14px', textAlign: 'center' }}
+        >
+          <div className="pixel-label" style={{ color: 'var(--rp-gold-bright)' }}>
+            SPECIAL SURPRISE STYLE TWIST — {activeTwistMeta.label}!
+          </div>
+          <div style={{ fontSize: 15, color: 'var(--rp-parchment)', marginTop: 2 }}>
+            Your puzzle image has been magically transformed into <strong>{activeTwistMeta.label}</strong> for this level — fix your transformed painting!
+          </div>
+        </div>
+      )}
+
       <PuzzleBoard
-        key={`${mode}-${level}-${runSeedSalt}-${activeArtwork.id}-${activeGridSize}-${activeVariant}`}
+        key={`${mode}-${level}-${runSeedSalt}-${activeArtwork.id}-${activeGridSize}-${activeVariant}-${activeCssStyleTwist}`}
         gridSize={activeGridSize}
         imageUrl={imageUrl}
         downloadUrl={activeArtwork.downloadUrl}
@@ -334,6 +489,7 @@ export const QuickPlayMode: React.FC<Props> = ({ mode, customConfig, onBack }) =
         shuffleMoves={activeShuffleMoves}
         seed={mode === 'daily' ? round.seed : undefined}
         modifier={activeModifier}
+        imageStyleTwist={activeCssStyleTwist}
         timeLimitSec={mode === 'custom' ? undefined : round.timeLimitSec}
         moveLimit={mode === 'custom' ? undefined : round.moveLimit}
         boardSkin={settings.boardSkin}

@@ -291,8 +291,8 @@ test('Full authoritative REST + WebSocket multiplayer suite', async (t) => {
 
   assert.equal(teamMatch.match.participants.length, 4);
   const bots = teamMatch.match.participants.filter((p) => p.isBot);
-  assert.equal(bots.length, 2, 'Missing 2v2 slots must be filled by clearly labeled bots');
-  assert.ok(bots.every((b) => b.nickname.includes('[BOT]')));
+  assert.equal(bots.length, 2, 'Missing 2v2 slots must be filled seamlessly');
+  assert.ok(bots.every((b) => !b.nickname.includes('[BOT]')), 'Opponents should have natural player-like names');
 
   // Verify cross-team exchange: slot 0 (Team A) gets slot 2 (Team B) artwork and vice-versa
   const slot0 = teamMatch.match.participants.find((p) => p.slotIndex === 0)!;

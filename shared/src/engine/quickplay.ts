@@ -65,31 +65,31 @@ export function generateQuickPlayRound(
     difficulty = safeLevel === 1 ? 'Apprentice' : 'Standard';
     modifier = safeLevel === 1 ? 'none' : EARLY_MODIFIERS[Math.floor(rng() * EARLY_MODIFIERS.length)];
     shuffleMoves = gridSize === 3 ? 16 + safeLevel * 6 : 30 + safeLevel * 4;
-    variant = rng() < 0.6 ? 'original' : ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
+    variant = 'original';
   } else if (safeLevel <= 6) {
     gridSize = safeLevel <= 5 ? 4 : 5;
     difficulty = 'Adept';
     modifier = MID_MODIFIERS[Math.floor(rng() * MID_MODIFIERS.length)];
     shuffleMoves = gridSize === 4 ? 42 + safeLevel * 3 : 52 + safeLevel * 2;
-    variant = ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
+    variant = 'original';
   } else if (safeLevel <= 10) {
     gridSize = 5;
     difficulty = 'Expert';
     modifier = MID_MODIFIERS[Math.floor(rng() * MID_MODIFIERS.length)];
     shuffleMoves = 58 + (safeLevel - 6) * 5;
-    variant = ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
+    variant = 'original';
   } else if (safeLevel <= 15) {
     gridSize = safeLevel % 3 === 0 ? 6 : 5;
     difficulty = 'Master';
     modifier = ADVANCED_MODIFIERS[Math.floor(rng() * ADVANCED_MODIFIERS.length)];
     shuffleMoves = gridSize === 5 ? 72 + (safeLevel - 10) * 4 : 80 + (safeLevel - 10) * 4;
-    variant = ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
+    variant = rng() < 0.65 ? 'original' : ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
   } else if (safeLevel <= 20) {
     gridSize = 6;
     difficulty = 'Master';
     modifier = ADVANCED_MODIFIERS[Math.floor(rng() * ADVANCED_MODIFIERS.length)];
     shuffleMoves = 92 + (safeLevel - 15) * 4;
-    variant = ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
+    variant = rng() < 0.65 ? 'original' : ALL_VARIANTS[Math.floor(rng() * ALL_VARIANTS.length)];
   } else {
     gridSize = 6;
     difficulty = 'Grandmaster';

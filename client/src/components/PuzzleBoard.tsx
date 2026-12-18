@@ -34,6 +34,7 @@ interface Props {
   shuffleMoves?: number;
   seed?: number;
   modifier?: ChallengeModifier;
+  imageStyleTwist?: 'none' | 'anime' | 'retro' | 'game_pixel' | 'black_and_white';
   timeLimitSec?: number;
   moveLimit?: number;
   boardSkin?: string;
@@ -140,6 +141,7 @@ export const PuzzleBoard: React.FC<Props> = ({
   shuffleMoves = 28,
   seed,
   modifier = 'none',
+  imageStyleTwist = 'none',
   timeLimitSec,
   moveLimit,
   boardSkin = 'royal_oak',
@@ -465,7 +467,7 @@ export const PuzzleBoard: React.FC<Props> = ({
   const showReferencePanel = modifier !== 'blind_challenge';
 
   return (
-    <div className="puzzle-play-layout">
+    <div className={`puzzle-play-layout ${imageStyleTwist !== 'none' ? `style-twist-${imageStyleTwist}` : ''}`}>
       {/* LEFT: High-Priority Puzzle Board */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {/* Retro RPG HUD Bar */}
@@ -825,6 +827,7 @@ export const PuzzleBoard: React.FC<Props> = ({
                   <img
                     src={imageUrl}
                     alt={artworkTitle}
+                    className="ref-twist-img"
                     style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
                   {modifier === 'fog_of_mystery' && !boardIsSolved && <div className="ref-fog-overlay" />}

@@ -178,11 +178,11 @@ export class MultiplayerWsServer {
           avatarId: meta.avatarId,
           mode: msg.mode,
           imageRule: msg.imageRule ?? 'exchange',
-          gridSize: msg.gridSize,
+          gridSize: msg.gridSize ?? 'random',
           artworkId: msg.artworkId,
           artworkUrl: msg.artworkUrl,
           artworkTitle: msg.artworkTitle,
-          preferredBotDifficulty: msg.preferredBotDifficulty ?? 'medium',
+          preferredBotDifficulty: msg.preferredBotDifficulty,
         });
         this.broadcastPresence();
         break;

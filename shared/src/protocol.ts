@@ -18,7 +18,7 @@ export type ClientWsMessage =
       type: 'join_queue';
       mode: BattleModeType;
       imageRule?: BattleImageRule;
-      gridSize: GridSize;
+      gridSize?: GridSize | 'random';
       artworkId: string;
       artworkUrl: string;
       artworkTitle: string;
@@ -137,8 +137,14 @@ export function parseClientWsMessage(raw: string): ClientWsMessage | null {
           nickname: sanitizeNickname(obj.nickname),
           avatarId: typeof obj.avatarId === 'string' ? obj.avatarId.slice(0, 32) : 'squire',
         };
-      case 'join_queue':
-        if (!isValidBattleMode(obj.mode) || !isValidGridSize(obj.gridSize)) return null;
+      case 'join_queue': {
+        if (!isValidBattleMode(obj.mode)) return null;
+        const parsedGrid: GridSize | 'random' =
+          obj.gridSize === undefined || obj.gridSize === 'random'
+            ? 'random'
+            : isValidGridSize(obj.gridSize)
+              ? obj.gridSize
+              : 'random';
         if (typeof obj.artworkId !== 'string' || typeof obj.artworkUrl !== 'string') return null;
         // Restrict artwork URL to safe relative gallery/uploads paths
         if (
@@ -151,15 +157,16 @@ export function parseClientWsMessage(raw: string): ClientWsMessage | null {
           type: 'join_queue',
           mode: obj.mode,
           imageRule: isValidBattleImageRule(obj.imageRule) ? obj.imageRule : 'exchange',
-          gridSize: obj.gridSize,
+          gridSize: parsedGrid,
           artworkId: obj.artworkId.slice(0, 64),
           artworkUrl: obj.artworkUrl.slice(0, 256),
           artworkTitle:
             typeof obj.artworkTitle === 'string' ? obj.artworkTitle.slice(0, 64) : 'Royal Relic',
           preferredBotDifficulty: isValidBotDifficulty(obj.preferredBotDifficulty)
             ? obj.preferredBotDifficulty
-            : 'medium',
+            : undefined,
         };
+      }
       case 'leave_queue':
         return { type: 'leave_queue' };
       case 'move':

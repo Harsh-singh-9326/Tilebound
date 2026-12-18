@@ -402,6 +402,28 @@ body.anim-smooth {
   transform: scaleX(-1);
 }
 
+/* Quick Play Single-Level Enchanted Style Twists (works on both gallery & uploaded photos!) */
+.style-twist-black_and_white .puzzle-tile-inner,
+.style-twist-black_and_white .ref-twist-img {
+  filter: grayscale(1) contrast(1.25) brightness(1.02);
+}
+
+.style-twist-anime .puzzle-tile-inner,
+.style-twist-anime .ref-twist-img {
+  filter: saturate(1.65) contrast(1.25) brightness(1.06);
+}
+
+.style-twist-retro .puzzle-tile-inner,
+.style-twist-retro .ref-twist-img {
+  filter: sepia(0.55) contrast(1.18) saturate(1.25) hue-rotate(-10deg);
+}
+
+.style-twist-game_pixel .puzzle-tile-inner,
+.style-twist-game_pixel .ref-twist-img {
+  filter: contrast(1.35) saturate(1.45);
+  image-rendering: pixelated;
+}
+
 /* =========================================================
    RETRO ANIMATIONS
    ========================================================= */

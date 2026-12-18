@@ -294,7 +294,7 @@ export const HomeScreen: React.FC<Props> = ({ onNavigate, onOpenModal }) => {
           </div>
           <h2 className="font-serif" style={{ fontSize: 22, color: '#2b160c' }}>Battle Mode</h2>
           <p style={{ fontSize: 16, flex: 1 }}>
-            Pick your artwork and exchange images in real-time 1v1 Instant Duels or 2v2 Team Battles—with intelligent A*/IDA* AI fallback!
+            Pick a classic painting or upload your own photo in real-time 1v1 Duels and 2v2 Team Battles—exchange images or solve your own on a surprise grid!
           </p>
           <div className="font-pixel" style={{ fontSize: 10, color: '#1b2b59' }}>
             1v1 & 2v2 • AUTOMATIC MATCHMAKING
