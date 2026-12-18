@@ -67,6 +67,71 @@ export function formatTimeMs(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
+interface MemoTileProps {
+  tileVal: number;
+  idx: number;
+  curRow: number;
+  curCol: number;
+  gridSize: GridSize;
+  tilePct: number;
+  imageUrl: string;
+  movable: boolean;
+  isHinted: boolean;
+  boardIsSolved: boolean;
+  showTileNumbers: boolean;
+  onPointerDown: (e: React.PointerEvent, idx: number) => void;
+  onPointerUp: (e: React.PointerEvent, idx: number) => void;
+}
+
+/**
+ * Memoized tile avoids re-rendering unaffected tiles during 100ms timer ticks
+ * or rapid slides on 5x5 / 6x6 boards; only affected tiles update GPU transform.
+ */
+const MemoPuzzleTile = React.memo<MemoTileProps>(
+  ({
+    tileVal,
+    idx,
+    curRow,
+    curCol,
+    gridSize,
+    tilePct,
+    imageUrl,
+    movable,
+    isHinted,
+    boardIsSolved,
+    showTileNumbers,
+    onPointerDown,
+    onPointerUp,
+  }) => {
+    const slice = useMemo(() => getTileSliceMetrics(tileVal, gridSize), [tileVal, gridSize]);
+    return (
+      <div
+        className={`puzzle-tile ${movable ? 'movable' : ''} ${isHinted ? 'hinted' : ''} ${
+          boardIsSolved ? 'solved-reveal' : ''
+        }`}
+        style={{
+          width: `${tilePct}%`,
+          height: `${tilePct}%`,
+          transform: `translate3d(${curCol * 100}%, ${curRow * 100}%, 0)`,
+        }}
+        onPointerDown={(e) => onPointerDown(e, idx)}
+        onPointerUp={(e) => onPointerUp(e, idx)}
+      >
+        <div
+          className="puzzle-tile-inner"
+          style={{
+            backgroundImage: `url(${imageUrl})`,
+            backgroundSize: `${slice.bgSizePct}% ${slice.bgSizePct}%`,
+            backgroundPosition: `${slice.bgPosXPct}% ${slice.bgPosYPct}%`,
+          }}
+        >
+          {showTileNumbers && !boardIsSolved && <span className="tile-number-badge">{tileVal}</span>}
+        </div>
+      </div>
+    );
+  }
+);
+
 export const PuzzleBoard: React.FC<Props> = ({
   gridSize,
   imageUrl,
@@ -344,43 +409,44 @@ export const PuzzleBoard: React.FC<Props> = ({
     };
   }, []);
 
-  // Touch swipe + tap handling on tiles
-  const handleTilePointerDown = (e: React.PointerEvent, tileIdx: number) => {
+  // Touch swipe + tap handling on tiles (stable callbacks so MemoPuzzleTile avoids churn)
+  const handleTilePointerDown = useCallback((e: React.PointerEvent, tileIdx: number) => {
     touchStartRef.current = { x: e.clientX, y: e.clientY, tileIdx };
-  };
+  }, []);
 
-  const handleTilePointerUp = (e: React.PointerEvent, tileIdx: number) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start) {
-      attemptMove(tileIdx);
-      return;
-    }
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const dist = Math.hypot(dx, dy);
+  const handleTilePointerUp = useCallback(
+    (e: React.PointerEvent, tileIdx: number) => {
+      const start = touchStartRef.current;
+      touchStartRef.current = null;
+      if (!start) {
+        attemptMove(tileIdx);
+        return;
+      }
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      const dist = Math.hypot(dx, dy);
 
-    if (dist < 18) {
-      // Standard tap/click on tile
-      attemptMove(tileIdx);
-      return;
-    }
+      if (dist < 18) {
+        attemptMove(tileIdx);
+        return;
+      }
 
-    // Directional swipe: verify swipe points toward the empty slot
-    const emptyIdx = activeBoard.indexOf(0);
-    const rT = Math.floor(tileIdx / gridSize);
-    const cT = tileIdx % gridSize;
-    const rE = Math.floor(emptyIdx / gridSize);
-    const cE = emptyIdx % gridSize;
+      const emptyIdx = activeBoard.indexOf(0);
+      const rT = Math.floor(tileIdx / gridSize);
+      const cT = tileIdx % gridSize;
+      const rE = Math.floor(emptyIdx / gridSize);
+      const cE = emptyIdx % gridSize;
 
-    if (Math.abs(dx) > Math.abs(dy)) {
-      if (dx > 0 && rT === rE && cE === cT + 1) attemptMove(tileIdx);
-      else if (dx < 0 && rT === rE && cE === cT - 1) attemptMove(tileIdx);
-    } else {
-      if (dy > 0 && cT === cE && rE === rT + 1) attemptMove(tileIdx);
-      else if (dy < 0 && cT === cE && rE === rT - 1) attemptMove(tileIdx);
-    }
-  };
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0 && rT === rE && cE === cT + 1) attemptMove(tileIdx);
+        else if (dx < 0 && rT === rE && cE === cT - 1) attemptMove(tileIdx);
+      } else {
+        if (dy > 0 && cT === cE && rE === rT + 1) attemptMove(tileIdx);
+        else if (dy < 0 && cT === cE && rE === rT - 1) attemptMove(tileIdx);
+      }
+    },
+    [activeBoard, gridSize, attemptMove]
+  );
 
   const tilePct = 100 / gridSize;
   const modMeta = CHALLENGE_MODIFIERS[modifier] ?? CHALLENGE_MODIFIERS.none;
@@ -503,42 +569,31 @@ export const PuzzleBoard: React.FC<Props> = ({
         {/* Main Framed Puzzle Board */}
         <div className={`board-skin-${boardSkin} puzzle-board-frame`}>
           <div className="puzzle-grid-surface" role="grid" aria-label={`${artworkTitle} sliding puzzle`}>
-            {/* High-Resolution Sliding Tiles */}
+            {/* High-Resolution Sliding Tiles (Memoized per tile) */}
             {activeBoard.map((tileVal, idx) => {
               if (tileVal === 0) return null;
               const curRow = Math.floor(idx / gridSize);
               const curCol = idx % gridSize;
-              const slice = getTileSliceMetrics(tileVal, gridSize);
               const movable = !paused && !boardIsSolved && !failed && !controlledDisabled && isLegalMove(activeBoard, gridSize, idx);
               const isHinted = hintTileIndex === idx;
 
               return (
-                <div
+                <MemoPuzzleTile
                   key={tileVal}
-                  className={`puzzle-tile ${movable ? 'movable' : ''} ${isHinted ? 'hinted' : ''} ${
-                    boardIsSolved ? 'solved-reveal' : ''
-                  }`}
-                  style={{
-                    width: `${tilePct}%`,
-                    height: `${tilePct}%`,
-                    transform: `translate3d(${curCol * 100}%, ${curRow * 100}%, 0)`,
-                  }}
-                  onPointerDown={(e) => handleTilePointerDown(e, idx)}
-                  onPointerUp={(e) => handleTilePointerUp(e, idx)}
-                >
-                  <div
-                    className="puzzle-tile-inner"
-                    style={{
-                      backgroundImage: `url(${imageUrl})`,
-                      backgroundSize: `${slice.bgSizePct}% ${slice.bgSizePct}%`,
-                      backgroundPosition: `${slice.bgPosXPct}% ${slice.bgPosYPct}%`,
-                    }}
-                  >
-                    {showTileNumbers && !boardIsSolved && (
-                      <span className="tile-number-badge">{tileVal}</span>
-                    )}
-                  </div>
-                </div>
+                  tileVal={tileVal}
+                  idx={idx}
+                  curRow={curRow}
+                  curCol={curCol}
+                  gridSize={gridSize}
+                  tilePct={tilePct}
+                  imageUrl={imageUrl}
+                  movable={movable}
+                  isHinted={isHinted}
+                  boardIsSolved={boardIsSolved}
+                  showTileNumbers={showTileNumbers}
+                  onPointerDown={handleTilePointerDown}
+                  onPointerUp={handleTilePointerUp}
+                />
               );
             })}
 

@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { RoyalDatabase } from './db.js';
+import { ServerPerformanceMetrics } from './metrics.js';
 import { createRateLimiter } from './middleware/security.js';
 import { createProfileRouter } from './routes/profile.js';
 import { createGalleryRouter } from './routes/gallery.js';
@@ -32,7 +34,7 @@ export interface ServerOptions {
   countdownMs?: number;
 }
 
-/** Lightweight gzip compression for HTML/XML/JSON/JS/CSS responses to optimize Core Web Vitals */
+/** Non-blocking async gzip compression (runs on libuv thread pool, never blocks event loop) */
 function gzipMiddleware(req: Request, res: Response, next: NextFunction): void {
   const accept = req.headers['accept-encoding'] || '';
   if (!accept.includes('gzip')) {
@@ -49,11 +51,17 @@ function gzipMiddleware(req: Request, res: Response, next: NextFunction): void {
     if (!compressible || res.headersSent) {
       return origSend(body);
     }
-    const gz = zlib.gzipSync(Buffer.from(body, 'utf8'));
-    res.setHeader('Content-Encoding', 'gzip');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.setHeader('Content-Length', String(gz.length));
-    return origSend(gz);
+    zlib.gzip(Buffer.from(body, 'utf8'), { level: 4 }, (err, gz) => {
+      if (err || res.headersSent) {
+        if (!res.headersSent) origSend(body);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(gz.length));
+      origSend(gz);
+    });
+    return res;
   }) as Response['send'];
   next();
 }
@@ -66,8 +74,18 @@ export function createRoyalServer(options: ServerOptions = {}) {
   const clientDistDir = options.clientDistDir ?? path.join(workspaceRoot, 'client', 'dist');
 
   const db = new RoyalDatabase(dbPath);
+  const metrics = new ServerPerformanceMetrics();
   const app = express();
   app.set('trust proxy', 1);
+
+  // Real HTTP latency & error rate instrumentation
+  app.use((req, res, next) => {
+    const t0 = performance.now();
+    res.on('finish', () => {
+      metrics.recordHttp(performance.now() - t0, res.statusCode);
+    });
+    next();
+  });
 
   app.use(
     helmet({
@@ -79,9 +97,12 @@ export function createRoyalServer(options: ServerOptions = {}) {
   app.use(gzipMiddleware);
   app.use(express.json({ limit: '1mb' }));
 
-  // Protect API endpoints from search engine indexing
-  app.use('/api', (_req, res, next) => {
+  // Protect API endpoints from search engine indexing & prevent public caching of private routes
+  app.use('/api', (req, res, next) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    if (req.path.startsWith('/profile') || req.method !== 'GET') {
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
     next();
   });
   app.use('/api', createRateLimiter(60_000, 180));
@@ -99,7 +120,7 @@ export function createRoyalServer(options: ServerOptions = {}) {
   app.use('/api', createScoresRouter(db));
 
   // Public SEO routes: robots.txt, sitemaps, SSR landing pages, collections, 10 blog articles, admin monitor
-  app.use(createSeoRouter(db));
+  app.use(createSeoRouter(db, metrics));
 
   // Serve uploaded custom images securely
   fs.mkdirSync(uploadsDir, { recursive: true });

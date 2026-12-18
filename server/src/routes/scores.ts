@@ -37,6 +37,17 @@ export function createScoresRouter(db: RoyalDatabase): Router {
   const submitLimiter = createRateLimiter(60_000, 30);
   // Deduplicate completion submissions by runId
   const seenRunIds = new Set<string>();
+  // Short-TTL leaderboard cache (invalidated immediately on score writes)
+  const lbCache = new Map<string, { expiresAt: number; payload: unknown }>();
+  const invalidateLbCache = (cat?: string) => {
+    if (!cat) {
+      lbCache.clear();
+      return;
+    }
+    for (const k of lbCache.keys()) {
+      if (k.startsWith(`${cat}:`)) lbCache.delete(k);
+    }
+  };
 
   const claimRunId = (raw: unknown): boolean => {
     if (typeof raw !== 'string' || raw.length < 6) return true;
@@ -134,6 +145,7 @@ export function createScoresRouter(db: RoyalDatabase): Router {
         Math.max(stars, totalStars),
         Math.round(elapsedMs)
       );
+      invalidateLbCache('adventure');
 
       res.json({ validated: true, stars, score: breakdown.totalScore, breakdown });
     }
@@ -201,6 +213,7 @@ export function createScoresRouter(db: RoyalDatabase): Router {
         breakdown.totalScore,
         Math.round(elapsedMs)
       );
+      invalidateLbCache('quickplay');
 
       res.json({ validated: true, score: breakdown.totalScore, breakdown });
     }
@@ -259,6 +272,7 @@ export function createScoresRouter(db: RoyalDatabase): Router {
       });
 
       db.upsertDailyRecord(todayKey, req.player!.playerId, Math.round(elapsedMs), moves, breakdown.totalScore);
+      invalidateLbCache('daily');
       res.json({ validated: true, dateKey: todayKey, score: breakdown.totalScore, breakdown });
     }
   );
@@ -271,12 +285,29 @@ export function createScoresRouter(db: RoyalDatabase): Router {
       return;
     }
     const dateKey = typeof req.query.date === 'string' ? req.query.date : getDailyDateKey();
-    const entries = db.getLeaderboard(rawCat as LeaderboardCategory, dateKey, 50);
-    res.json({
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit ?? 50) || 50));
+    const offset = Math.max(0, Math.min(5000, Number(req.query.offset ?? 0) || 0));
+
+    const cacheKey = `${rawCat}:${dateKey}:${limit}:${offset}`;
+    const cached = lbCache.get(cacheKey);
+    const now = Date.now();
+    if (cached && cached.expiresAt > now) {
+      res.setHeader('Cache-Control', 'public, max-age=5');
+      res.json(cached.payload);
+      return;
+    }
+
+    const entries = db.getLeaderboard(rawCat as LeaderboardCategory, dateKey, limit, offset);
+    const payload = {
       category: rawCat,
       dateKey: rawCat === 'daily' ? dateKey : undefined,
+      limit,
+      offset,
       entries,
-    });
+    };
+    lbCache.set(cacheKey, { expiresAt: now + 3000, payload });
+    res.setHeader('Cache-Control', 'public, max-age=5');
+    res.json(payload);
   });
 
   return router;

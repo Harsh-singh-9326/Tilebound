@@ -5,13 +5,24 @@ export interface AuthedRequest extends Request {
   player?: PlayerRecord;
 }
 
-/** Simple sliding-window in-memory rate limiter */
+/** Sliding-window in-memory rate limiter with periodic stale-entry pruning (prevents memory leaks) */
 export function createRateLimiter(windowMs: number, maxRequests: number) {
   const hits = new Map<string, number[]>();
+  let lastPrune = Date.now();
 
   return (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
+
+    if (now - lastPrune > windowMs * 2 && hits.size > 128) {
+      lastPrune = now;
+      for (const [k, ts] of hits) {
+        if (ts.length === 0 || now - ts[ts.length - 1] >= windowMs) {
+          hits.delete(k);
+        }
+      }
+    }
+
     const list = hits.get(ip) ?? [];
     const recent = list.filter((t) => now - t < windowMs);
     if (recent.length >= maxRequests) {

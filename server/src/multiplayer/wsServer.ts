@@ -26,6 +26,8 @@ export class MultiplayerWsServer {
   private readonly allSockets = new Set<SocketMeta>();
   private readonly db: RoyalDatabase;
   private readonly heartbeatTimer: NodeJS.Timeout;
+  private presenceTimer: NodeJS.Timeout | null = null;
+  private lastPresencePayload = '';
 
   constructor(
     httpServer: HttpServer,
@@ -209,18 +211,25 @@ export class MultiplayerWsServer {
     }
   }
 
+  /** Coalesces rapid join/leave presence updates to avoid O(N^2) broadcast storms under load */
   private broadcastPresence(): void {
-    const msg: ServerWsMessage = {
-      type: 'presence',
-      onlineCount: this.socketsByPlayer.size,
-      queues: this.matchmaking.getQueueCounts(),
-    };
-    const payload = JSON.stringify(msg);
-    for (const meta of this.socketsByPlayer.values()) {
-      if (meta.ws.readyState === WebSocket.OPEN) {
-        meta.ws.send(payload);
+    if (this.presenceTimer) return;
+    this.presenceTimer = setTimeout(() => {
+      this.presenceTimer = null;
+      const msg: ServerWsMessage = {
+        type: 'presence',
+        onlineCount: this.socketsByPlayer.size,
+        queues: this.matchmaking.getQueueCounts(),
+      };
+      const payload = JSON.stringify(msg);
+      if (payload === this.lastPresencePayload) return;
+      this.lastPresencePayload = payload;
+      for (const meta of this.socketsByPlayer.values()) {
+        if (meta.ws.readyState === WebSocket.OPEN) {
+          meta.ws.send(payload);
+        }
       }
-    }
+    }, 350);
   }
 
   private sendRaw(ws: WebSocket, msg: ServerWsMessage): void {
@@ -231,6 +240,10 @@ export class MultiplayerWsServer {
 
   public close(): void {
     clearInterval(this.heartbeatTimer);
+    if (this.presenceTimer) {
+      clearTimeout(this.presenceTimer);
+      this.presenceTimer = null;
+    }
     this.matchmaking.disposeAll();
     this.matchManager.disposeAll();
     this.wss.close();

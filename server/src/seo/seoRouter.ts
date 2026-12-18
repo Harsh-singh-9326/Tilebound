@@ -7,6 +7,7 @@ import {
   type ArtworkItem,
 } from '@royal-puzzle/shared';
 import type { RoyalDatabase } from '../db.js';
+import type { ServerPerformanceMetrics } from '../metrics.js';
 import { BLOG_ARTICLES, getBlogArticleBySlug } from './blogContent.js';
 import { ARTWORK_COLLECTIONS, getCollectionBySlug } from './collectionsData.js';
 import {
@@ -62,7 +63,7 @@ function renderArtworkGrid(items: ArtworkItem[], defaultGrid = 4): string {
     .join('')}</div>`;
 }
 
-export function createSeoRouter(db: RoyalDatabase): Router {
+export function createSeoRouter(db: RoyalDatabase, metrics?: ServerPerformanceMetrics): Router {
   const router = Router();
   const lastModDate = new Date().toISOString().slice(0, 10);
 
@@ -887,24 +888,30 @@ export function createSeoRouter(db: RoyalDatabase): Router {
       (db.db.prepare('SELECT COUNT(*) AS c FROM uploaded_artworks').get() as { c: number }).c
     );
 
+    const perf = metrics?.snapshot();
     sendPage(
       req,
       res,
       {
-        title: 'Internal SEO Monitoring Dashboard | ROYAL PUZZLE',
-        description: 'Internal non-indexed SEO health and integration status dashboard.',
+        title: 'Internal SEO & Performance Monitoring Dashboard | ROYAL PUZZLE',
+        description: 'Internal non-indexed SEO health, live server latency, and integration status dashboard.',
         path: '/admin/seo',
         robots: 'noindex, nofollow',
       },
       `<section class="hero">
         <div class="kicker">INTERNAL ADMIN DASHBOARD • NOINDEX PROTECTED</div>
-        <h1>ROYAL PUZZLE — SEO &amp; Organic Growth Monitor</h1>
-        <p>Real server-side SEO inventory and external search integration status. External search metrics are never fabricated when Search Console or Analytics are disconnected.</p>
+        <h1>ROYAL PUZZLE — SEO &amp; Performance Monitor</h1>
+        <p>Real server-side SEO inventory, live measured server latency, and external search integration status. External metrics are never fabricated when disconnected.</p>
       </section>
       <div class="grid">
         <div class="panel"><div class="kicker">PUBLIC SITEMAP URLS</div><h2>${sitemapUrls.length}</h2><p>Active in <a href="/sitemap.xml">/sitemap.xml</a></p></div>
         <div class="panel"><div class="kicker">CURATED ARTWORK INDEXED</div><h2>${CURATED_ARTWORK.length}</h2><p>Listed in <a href="/image-sitemap.xml">/image-sitemap.xml</a></p></div>
         <div class="panel"><div class="kicker">ANONYMOUS PLAYERS (SQLITE)</div><h2>${playersCount}</h2><p>Real local DB records • ${matchesCount} matches • ${uploadsCount} uploads</p></div>
+        ${
+          perf
+            ? `<div class="panel"><div class="kicker">LIVE SERVER PERFORMANCE</div><h2>${perf.httpP95Ms}ms p95</h2><p>${perf.totalHttpRequests} reqs • ${perf.errorRatePct}% err • ${perf.rssMb}MB RSS • ${perf.heapUsedMb}MB Heap</p></div>`
+            : ''
+        }
       </div>
       <section class="parch">
         <h2>Connected Search &amp; Analytics Data Sources</h2>

@@ -114,7 +114,40 @@ export class RoyalDatabase {
         mime_type TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+
+      -- Composite performance indexes eliminating full-table scans & temp B-tree sorts
+      CREATE INDEX IF NOT EXISTS idx_adventure_rank
+        ON adventure_records(total_stars DESC, highest_level DESC, best_completion_ms ASC);
+      CREATE INDEX IF NOT EXISTS idx_quickplay_rank
+        ON quickplay_records(highest_score DESC, highest_level DESC, best_time_ms ASC);
+      CREATE INDEX IF NOT EXISTS idx_daily_rank
+        ON daily_records(date_key, time_ms ASC, score DESC);
+      CREATE INDEX IF NOT EXISTS idx_battle_duel_rank
+        ON battle_stats(duel_wins DESC, best_duel_streak DESC, best_duel_time_ms ASC);
+      CREATE INDEX IF NOT EXISTS idx_battle_team_rank
+        ON battle_stats(team_wins DESC, best_team_combined_ms ASC);
+      CREATE INDEX IF NOT EXISTS idx_matches_mode_finished
+        ON matches(mode, finished_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_uploads_cat_created
+        ON uploaded_artworks(category, created_at DESC);
     `);
+  }
+
+  /** Atomic transaction helper for multi-table writes (e.g. match completion + stats) */
+  public runTransaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Already rolled back
+      }
+      throw err;
+    }
   }
 
   public close(): void {
@@ -453,7 +486,14 @@ export class RoyalDatabase {
     };
   }
 
-  public getLeaderboard(category: LeaderboardCategory, dateKey?: string, limit = 50): LeaderboardEntry[] {
+  public getLeaderboard(
+    category: LeaderboardCategory,
+    dateKey?: string,
+    limit = 50,
+    offset = 0
+  ): LeaderboardEntry[] {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    const safeOffset = Math.max(0, Math.min(10_000, offset));
     let rows: Record<string, unknown>[] = [];
     if (category === 'adventure') {
       rows = this.db
@@ -463,10 +503,10 @@ export class RoyalDatabase {
                   a.best_completion_ms AS best_time, a.updated_at
            FROM adventure_records a
            JOIN players p ON p.player_id = a.player_id
-           ORDER BY a.total_stars DESC, a.highest_level DESC, COALESCE(a.best_completion_ms, 999999999) ASC
-           LIMIT ?`
+           ORDER BY a.total_stars DESC, a.highest_level DESC, a.best_completion_ms ASC
+           LIMIT ? OFFSET ?`
         )
-        .all(limit) as Record<string, unknown>[];
+        .all(safeLimit, safeOffset) as Record<string, unknown>[];
     } else if (category === 'quickplay') {
       rows = this.db
         .prepare(
@@ -475,10 +515,10 @@ export class RoyalDatabase {
                   q.best_time_ms AS best_time, q.updated_at
            FROM quickplay_records q
            JOIN players p ON p.player_id = q.player_id
-           ORDER BY q.highest_score DESC, q.highest_level DESC, COALESCE(q.best_time_ms, 999999999) ASC
-           LIMIT ?`
+           ORDER BY q.highest_score DESC, q.highest_level DESC, q.best_time_ms ASC
+           LIMIT ? OFFSET ?`
         )
-        .all(limit) as Record<string, unknown>[];
+        .all(safeLimit, safeOffset) as Record<string, unknown>[];
     } else if (category === '1v1') {
       rows = this.db
         .prepare(
@@ -488,10 +528,10 @@ export class RoyalDatabase {
            FROM battle_stats b
            JOIN players p ON p.player_id = b.player_id
            WHERE (b.duel_wins + b.duel_losses) > 0
-           ORDER BY b.duel_wins DESC, b.best_duel_streak DESC, COALESCE(b.best_duel_time_ms, 999999999) ASC
-           LIMIT ?`
+           ORDER BY b.duel_wins DESC, b.best_duel_streak DESC, b.best_duel_time_ms ASC
+           LIMIT ? OFFSET ?`
         )
-        .all(limit) as Record<string, unknown>[];
+        .all(safeLimit, safeOffset) as Record<string, unknown>[];
     } else if (category === '2v2') {
       rows = this.db
         .prepare(
@@ -501,10 +541,10 @@ export class RoyalDatabase {
            FROM battle_stats b
            JOIN players p ON p.player_id = b.player_id
            WHERE b.team_matches > 0
-           ORDER BY b.team_wins DESC, COALESCE(b.best_team_combined_ms, 999999999) ASC
-           LIMIT ?`
+           ORDER BY b.team_wins DESC, b.best_team_combined_ms ASC
+           LIMIT ? OFFSET ?`
         )
-        .all(limit) as Record<string, unknown>[];
+        .all(safeLimit, safeOffset) as Record<string, unknown>[];
     } else if (category === 'daily') {
       const targetDate = dateKey ?? new Date().toISOString().slice(0, 10);
       rows = this.db
@@ -516,13 +556,13 @@ export class RoyalDatabase {
            JOIN players p ON p.player_id = d.player_id
            WHERE d.date_key = ?
            ORDER BY d.time_ms ASC, d.score DESC
-           LIMIT ?`
+           LIMIT ? OFFSET ?`
         )
-        .all(targetDate, limit) as Record<string, unknown>[];
+        .all(targetDate, safeLimit, safeOffset) as Record<string, unknown>[];
     }
 
     return rows.map((r, idx) => ({
-      rank: idx + 1,
+      rank: safeOffset + idx + 1,
       playerId: String(r.player_id),
       nickname: String(r.nickname),
       avatarId: String(r.avatar_id),

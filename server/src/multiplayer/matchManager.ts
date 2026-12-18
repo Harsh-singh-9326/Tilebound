@@ -370,42 +370,44 @@ export class MatchManager {
 
     const snap = this.buildSnapshot(match);
 
-    // Record validated multiplayer statistics & match history
+    // Record validated multiplayer statistics & match history atomically in a single SQLite transaction
     try {
-      this.db.saveMatchHistory(
-        match.matchId,
-        match.mode,
-        match.gridSize,
-        winnerId,
-        winnerTeam,
-        match.startedAt ?? match.countdownEndAt,
-        match.finishedAt,
-        JSON.stringify({
-          participants: match.participants.map((p) => ({
-            id: p.id,
-            nickname: p.nickname,
-            isBot: p.isBot,
-            team: p.team,
-            moves: p.moves,
-            completed: p.completed,
-            completionTimeMs: p.completionTimeMs,
-          })),
-        })
-      );
+      this.db.runTransaction(() => {
+        this.db.saveMatchHistory(
+          match.matchId,
+          match.mode,
+          match.gridSize,
+          winnerId,
+          winnerTeam,
+          match.startedAt ?? match.countdownEndAt,
+          match.finishedAt!,
+          JSON.stringify({
+            participants: match.participants.map((p) => ({
+              id: p.id,
+              nickname: p.nickname,
+              isBot: p.isBot,
+              team: p.team,
+              moves: p.moves,
+              completed: p.completed,
+              completionTimeMs: p.completionTimeMs,
+            })),
+          })
+        );
 
-      for (const p of match.participants) {
-        if (p.isBot) continue;
-        if (match.mode === '1v1') {
-          if (winnerId) {
-            this.db.recordDuelResult(p.id, p.id === winnerId, p.completionTimeMs);
-          }
-        } else if (match.mode === '2v2') {
-          if (winnerTeam === 'A' || winnerTeam === 'B') {
-            const teamTime = snap.teamTimesMs?.[p.team] ?? null;
-            this.db.recordTeamResult(p.id, p.team === winnerTeam, teamTime);
+        for (const p of match.participants) {
+          if (p.isBot) continue;
+          if (match.mode === '1v1') {
+            if (winnerId) {
+              this.db.recordDuelResult(p.id, p.id === winnerId, p.completionTimeMs);
+            }
+          } else if (match.mode === '2v2') {
+            if (winnerTeam === 'A' || winnerTeam === 'B') {
+              const teamTime = snap.teamTimesMs?.[p.team] ?? null;
+              this.db.recordTeamResult(p.id, p.team === winnerTeam, teamTime);
+            }
           }
         }
-      }
+      });
     } catch {
       // Non-fatal persistence error should never block finish broadcast
     }

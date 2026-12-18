@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ARTWORK_CATEGORIES,
   type ArtworkCategory,
@@ -77,6 +77,13 @@ export const ImageGallery: React.FC<Props> = ({ onBack, onPlayArtwork }) => {
       .filter((x): x is { art: ArtworkItem; rec: (typeof progress.solvedArtworks)[string] } => x !== null)
       .sort((a, b) => b.rec.firstSolvedAt - a.rec.firstSolvedAt);
   }, [progress.solvedArtworks, artworks]);
+
+  // Prevent object URL memory leaks during long sessions
+  useEffect(() => {
+    return () => {
+      if (uploadPreviewUrl) URL.revokeObjectURL(uploadPreviewUrl);
+    };
+  }, [uploadPreviewUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError(null);

@@ -90,16 +90,26 @@ export function createGalleryRouter(db: RoyalDatabase, uploadsDir: string): Rout
   });
 
   const uploadLimiter = createRateLimiter(60_000, 12);
+  let galleryCache: { expiresAt: number; items: ArtworkItem[] } | null = null;
 
   router.get('/', (req, res) => {
     const category = typeof req.query.category === 'string' ? req.query.category : '';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit ?? 100) || 100));
+    const offset = Math.max(0, Math.min(1000, Number(req.query.offset ?? 0) || 0));
 
-    const uploaded = db
-      .listUploadedArtworks(60)
-      .map((u) => buildUploadedArtworkItem(u, uploadsDir));
+    const now = Date.now();
+    if (!galleryCache || galleryCache.expiresAt <= now) {
+      const uploaded = db
+        .listUploadedArtworks(60)
+        .map((u) => buildUploadedArtworkItem(u, uploadsDir));
+      galleryCache = {
+        expiresAt: now + 15_000,
+        items: [...CURATED_ARTWORK, ...uploaded],
+      };
+    }
 
-    let all = [...CURATED_ARTWORK, ...uploaded];
+    let all = galleryCache.items;
     if (category && category !== 'All') {
       all = all.filter(
         (a) =>
@@ -116,9 +126,11 @@ export function createGalleryRouter(db: RoyalDatabase, uploadsDir: string): Rout
       );
     }
 
+    res.setHeader('Cache-Control', 'public, max-age=15');
     res.json({
       categories: ARTWORK_CATEGORIES,
-      items: all,
+      total: all.length,
+      items: all.slice(offset, offset + limit),
     });
   });
 
@@ -179,6 +191,7 @@ export function createGalleryRouter(db: RoyalDatabase, uploadsDir: string): Rout
         createdAt: Date.now(),
       };
       db.addUploadedArtwork(rec);
+      galleryCache = null;
 
       const item = buildUploadedArtworkItem(rec, uploadsDir);
       item.attribution = `Uploaded by ${req.player!.nickname}`;

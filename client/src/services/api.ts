@@ -10,14 +10,61 @@ import {
 } from '@royal-puzzle/shared';
 
 const API_BASE = '/api';
+const DEFAULT_TIMEOUT_MS = 7000;
+const inflightGets = new Map<string, Promise<unknown>>();
+
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({}));
-    throw new Error((errBody as { error?: string }).error ?? `HTTP ${res.status}`);
+  const isGet = !init?.method || init.method.toUpperCase() === 'GET';
+  const cacheKey = isGet ? `${url}|${JSON.stringify(init?.headers ?? {})}` : null;
+
+  // Deduplicate simultaneous identical GET requests
+  if (cacheKey && inflightGets.has(cacheKey)) {
+    return inflightGets.get(cacheKey) as Promise<T>;
   }
-  return (await res.json()) as T;
+
+  const exec = (async () => {
+    let lastError: unknown;
+    const maxAttempts = isGet ? 2 : 1; // Safe retry only for idempotent GET requests
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await fetchWithTimeout(url, init);
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          const err = new Error((errBody as { error?: string }).error ?? `HTTP ${res.status}`);
+          if (isGet && res.status >= 500 && attempt + 1 < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 250));
+            continue;
+          }
+          throw err;
+        }
+        return (await res.json()) as T;
+      } catch (err) {
+        lastError = err;
+        if (isGet && attempt + 1 < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  })();
+
+  if (cacheKey) {
+    inflightGets.set(cacheKey, exec);
+    exec.finally(() => inflightGets.delete(cacheKey)).catch(() => {});
+  }
+  return exec;
 }
 
 function authHeaders(identity: PlayerIdentity): Record<string, string> {

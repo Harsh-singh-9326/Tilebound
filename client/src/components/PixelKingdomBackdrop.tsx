@@ -43,10 +43,27 @@ export const PixelKingdomBackdrop: React.FC<Props> = ({ reducedMotion = false })
 
     let frame = 0;
     let rafId = 0;
+    let lastDrawTime = 0;
 
-    const draw = () => {
+    // Adaptive performance: render static frame on low-core devices or reducedMotion,
+    // and cap ambient 16-bit sky animation to ~12 FPS (~80% less CPU/GPU than 60 FPS).
+    const lowPowerDevice =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.hardwareConcurrency === 'number' &&
+      navigator.hardwareConcurrency <= 2;
+    const isStatic = reducedMotion || lowPowerDevice;
+    const FRAME_INTERVAL_MS = 85;
+
+    const draw = (now = 0) => {
+      if (!isStatic) {
+        rafId = window.requestAnimationFrame(draw);
+        if (document.hidden || (lastDrawTime && now - lastDrawTime < FRAME_INTERVAL_MS)) {
+          return;
+        }
+        lastDrawTime = now;
+      }
       frame++;
-      const t = frame * 0.03;
+      const t = frame * 0.08;
 
       // 16-bit banded twilight sky (midnight blue -> dark burgundy -> warm antique amber horizon)
       const bands: [number, number, string][] = [
@@ -188,22 +205,27 @@ export const PixelKingdomBackdrop: React.FC<Props> = ({ reducedMotion = false })
 
       // Subtle floating golden fireflies
       for (const f of fireflies) {
-        const fx = Math.floor(f.x + (reducedMotion ? 0 : Math.sin(t + f.phase) * 4));
-        const fy = Math.floor(f.y + (reducedMotion ? 0 : Math.cos(t * 1.3 + f.phase) * 3));
-        const on = reducedMotion ? true : Math.sin(t * 3 + f.phase) > 0;
+        const fx = Math.floor(f.x + (isStatic ? 0 : Math.sin(t + f.phase) * 4));
+        const fy = Math.floor(f.y + (isStatic ? 0 : Math.cos(t * 1.3 + f.phase) * 3));
+        const on = isStatic ? true : Math.sin(t * 3 + f.phase) > 0;
         if (on) {
           ctx.fillStyle = '#f7d87c';
           ctx.fillRect(fx, fy, 2, 2);
         }
       }
+    };
 
-      if (!reducedMotion) {
+    const onVisibilityChange = () => {
+      if (!document.hidden && !isStatic && !rafId) {
+        lastDrawTime = 0;
         rafId = window.requestAnimationFrame(draw);
       }
     };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    draw();
+    draw(0);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [reducedMotion]);

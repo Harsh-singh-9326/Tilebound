@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   isValidGridSize,
   type ArtworkItem,
@@ -9,16 +9,46 @@ import { GameProvider, useGame } from './state/GameContext';
 import { PixelKingdomBackdrop } from './components/PixelKingdomBackdrop';
 import { OnboardingModal } from './components/OnboardingModal';
 import { HomeScreen, type AppScreen } from './components/HomeScreen';
-import { AdventureMode } from './components/AdventureMode';
-import { QuickPlayMode } from './components/QuickPlayMode';
-import { ImageGallery } from './components/ImageGallery';
-import { BattleMode } from './components/BattleMode';
-import { LeaderboardsView } from './components/LeaderboardsView';
-import { AchievementsView } from './components/AchievementsView';
-import { HowToPlayModal, ProfileModal, SettingsModal } from './components/Modals';
 import { PixelAvatar, PixelCoin, PixelCrown } from './components/PixelSprites';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { soundEngine } from './audio/soundEngine';
+
+// Route-based lazy code-splitting: keep initial Home Screen bundle minimal!
+const AdventureMode = lazy(() =>
+  import('./components/AdventureMode').then((m) => ({ default: m.AdventureMode }))
+);
+const QuickPlayMode = lazy(() =>
+  import('./components/QuickPlayMode').then((m) => ({ default: m.QuickPlayMode }))
+);
+const ImageGallery = lazy(() =>
+  import('./components/ImageGallery').then((m) => ({ default: m.ImageGallery }))
+);
+const BattleMode = lazy(() =>
+  import('./components/BattleMode').then((m) => ({ default: m.BattleMode }))
+);
+const LeaderboardsView = lazy(() =>
+  import('./components/LeaderboardsView').then((m) => ({ default: m.LeaderboardsView }))
+);
+const AchievementsView = lazy(() =>
+  import('./components/AchievementsView').then((m) => ({ default: m.AchievementsView }))
+);
+const ProfileModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.ProfileModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.SettingsModal }))
+);
+const HowToPlayModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.HowToPlayModal }))
+);
+
+const RouteFallback: React.FC = () => (
+  <div className="rpg-panel" style={{ padding: 28, textAlign: 'center' }}>
+    <div className="font-pixel" style={{ fontSize: 12, color: 'var(--rp-gold-bright)' }}>
+      ENTERING CHAMBER...
+    </div>
+  </div>
+);
 
 const RoyalPuzzleShell: React.FC = () => {
   const {
@@ -218,37 +248,39 @@ const RoyalPuzzleShell: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="main-container">
-        {customPlay ? (
-          <QuickPlayMode
-            mode="custom"
-            customConfig={customPlay}
-            onBack={() => {
-              setCustomPlay(null);
-              setScreen('gallery');
-            }}
-          />
-        ) : screen === 'home' ? (
-          <HomeScreen onNavigate={navigate} onOpenModal={setModal} />
-        ) : screen === 'adventure' ? (
-          <AdventureMode onBack={() => navigate('home')} />
-        ) : screen === 'quickplay' ? (
-          <QuickPlayMode mode="endless" onBack={() => navigate('home')} />
-        ) : screen === 'daily' ? (
-          <QuickPlayMode mode="daily" onBack={() => navigate('home')} />
-        ) : screen === 'battle' ? (
-          <BattleMode onBack={() => navigate('home')} />
-        ) : screen === 'gallery' ? (
-          <ImageGallery
-            onBack={() => navigate('home')}
-            onPlayArtwork={(artwork, variant, gridSize) => {
-              setCustomPlay({ artwork, variant, gridSize });
-            }}
-          />
-        ) : screen === 'leaderboards' ? (
-          <LeaderboardsView onBack={() => navigate('home')} />
-        ) : (
-          <AchievementsView onBack={() => navigate('home')} />
-        )}
+        <Suspense fallback={<RouteFallback />}>
+          {customPlay ? (
+            <QuickPlayMode
+              mode="custom"
+              customConfig={customPlay}
+              onBack={() => {
+                setCustomPlay(null);
+                setScreen('gallery');
+              }}
+            />
+          ) : screen === 'home' ? (
+            <HomeScreen onNavigate={navigate} onOpenModal={setModal} />
+          ) : screen === 'adventure' ? (
+            <AdventureMode onBack={() => navigate('home')} />
+          ) : screen === 'quickplay' ? (
+            <QuickPlayMode mode="endless" onBack={() => navigate('home')} />
+          ) : screen === 'daily' ? (
+            <QuickPlayMode mode="daily" onBack={() => navigate('home')} />
+          ) : screen === 'battle' ? (
+            <BattleMode onBack={() => navigate('home')} />
+          ) : screen === 'gallery' ? (
+            <ImageGallery
+              onBack={() => navigate('home')}
+              onPlayArtwork={(artwork, variant, gridSize) => {
+                setCustomPlay({ artwork, variant, gridSize });
+              }}
+            />
+          ) : screen === 'leaderboards' ? (
+            <LeaderboardsView onBack={() => navigate('home')} />
+          ) : (
+            <AchievementsView onBack={() => navigate('home')} />
+          )}
+        </Suspense>
       </main>
 
       {/* Semantic Internal-Linking Royal Footer (crawlable links to all public SEO guides & collections) */}
@@ -318,10 +350,12 @@ const RoyalPuzzleShell: React.FC = () => {
       {/* First-Visit Zero-Registration Onboarding */}
       {!identity && <OnboardingModal onComplete={completeOnboarding} />}
 
-      {/* Modals */}
-      {modal === 'profile' && <ProfileModal onClose={() => setModal(null)} />}
-      {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
-      {modal === 'howtoplay' && <HowToPlayModal onClose={() => setModal(null)} />}
+      {/* Modals (lazy loaded on demand) */}
+      <Suspense fallback={null}>
+        {modal === 'profile' && <ProfileModal onClose={() => setModal(null)} />}
+        {modal === 'settings' && <SettingsModal onClose={() => setModal(null)} />}
+        {modal === 'howtoplay' && <HowToPlayModal onClose={() => setModal(null)} />}
+      </Suspense>
 
       {/* Retro Toast Notifications (top-right below sticky nav so bottom CTAs & boards are never obscured) */}
       {toasts.length > 0 && (
